@@ -1,6 +1,7 @@
 // Web app: runs entirely in the browser. Talks to Twitch chat directly over
 // a WebSocket using Twitch's IRC protocol (no server/backend, no tmi.js
-// dependency — its browser CDN bundle is unreliable). Themes/images are
+// dependency — its browser CDN bundle is unreliable), to Kick chat over its
+// public WebSocket and to TikTok LIVE through TikFinity. Themes/images are
 // stored in this browser's IndexedDB (there's no filesystem to read from).
 
 // Sub text customization (crown/icon, animated effects, font styles)
@@ -38,7 +39,8 @@ const state = {
   profilePhotoMap: new Map(),
   twitchApiToken: null,
   twitchApiTokenClientId: null,
-  twitchSocket: null,
+  // Lowercase name -> 'twitch' | 'kick' | 'tiktok', for people who joined from chat
+  participantPlatform: new Map(),
 };
 
 // Overlay mode: index.html?overlay=wheel|eliminated|participants&room=XXXX
@@ -95,8 +97,7 @@ let wheelAccent = '#ffcc00'; // theme color, used by the wheel's rim
 
 const els = {
   channelInput: document.getElementById('channelInput'),
-  connectBtn: document.getElementById('connectBtn'),
-  disconnectBtn: document.getElementById('disconnectBtn'),
+  kickChannelInput: document.getElementById('kickChannelInput'),
   statusText: document.getElementById('statusText'),
   joinCommandInput: document.getElementById('joinCommandInput'),
   startJoinBtn: document.getElementById('startJoinBtn'),
@@ -719,7 +720,8 @@ async function fetchProfilePhotos(names) {
   if (!clientId || !clientSecret) return;
 
   const logins = [...new Set(names.map((n) => n.toLowerCase()))].filter(
-    (n) => !state.profilePhotoMap.has(n)
+    // The same name on Kick or TikTok can be someone else on Twitch
+    (n) => !state.profilePhotoMap.has(n) && ['twitch', undefined].includes(state.participantPlatform.get(n))
   );
   if (logins.length === 0) return;
 
@@ -1757,7 +1759,7 @@ const MODE_ALIASES = {
   elimination: ['deathmatch', 'eliminatoria', 'eliminacion', 'elimination'],
 };
 const CMDS_BLOCKED_WHILE_SPINNING = new Set(['add', 'kick', 'reset', 'mode', 'arrows', 'load']);
-const TWITCH_NAME_RE = /^[A-Za-z0-9_]{1,25}$/;
+const CHAT_NAME_RE = /^[A-Za-z0-9_.-]{1,30}$/; // Twitch, Kick and TikTok usernames
 
 function hasParticipant(name) {
   const lower = name.toLowerCase();
@@ -1853,14 +1855,16 @@ function getCmdWhitelist() {
 }
 
 // Master switch must be on. Then: broadcaster always, mods if allowed, or whitelisted users.
-function isModAuthorized({ tags, login, displayName }) {
+// A plain whitelist name is a Twitch user; Kick and TikTok need "kick:name" / "tiktok:name",
+// because anyone could register a whitelisted Twitch name on another platform.
+function isModAuthorized({ platform, login, displayName, isBroadcaster, isMod }) {
   if (!els.modCmdEnabled.checked) return false;
-  const badges = tags.badges || '';
-  if (/(^|,)broadcaster\//.test(badges)) return true;
-  const isMod = tags.mod === '1' || /(^|,)moderator\//.test(badges);
+  if (isBroadcaster) return true;
   if (els.modCmdAllowMods.checked && isMod) return true;
   const whitelist = getCmdWhitelist();
-  return whitelist.has(login) || whitelist.has(displayName.toLowerCase());
+  return [login, displayName.toLowerCase()].some((name) => (
+    whitelist.has(`${platform}:${name}`) || (platform === 'twitch' && whitelist.has(name))
+  ));
 }
 
 function parseChatCommand(text) {
@@ -1876,10 +1880,21 @@ function parseChatCommand(text) {
   return { name, args: tokens.slice(prefixTokens.length + 1) };
 }
 
-function handleJoin(name, subTier) {
+// A name can only be in the draw once, whichever platform it joins from
+function handleJoin({ platform, displayName, subTier }) {
   if (!state.joinAccepted) return;
   if (els.subsOnlyCheckbox.checked && !(subTier > 0)) return;
-  addParticipant(name, subTier);
+  if (hasParticipant(displayName)) return;
+  state.participantPlatform.set(displayName.toLowerCase(), platform);
+  addParticipant(displayName, subTier);
+}
+
+// Someone with the same name on another platform cannot take a participant out
+function handleLeave({ platform, displayName }) {
+  if (state.animating) return;
+  const joinedFrom = state.participantPlatform.get(displayName.toLowerCase());
+  if (joinedFrom && joinedFrom !== platform) return;
+  removeAllByName(displayName);
 }
 
 function parseListName(args) {
@@ -1900,7 +1915,7 @@ function runModCommand({ name, args }) {
       const invalid = [];
       args.forEach((raw) => {
         const user = raw.replace(/^@/, '');
-        if (!TWITCH_NAME_RE.test(user)) invalid.push(raw);
+        if (!CHAT_NAME_RE.test(user)) invalid.push(raw);
         else if (hasParticipant(user)) existing.push(user);
         else { addParticipant(user, 0); added.push(user); }
       });
@@ -1995,130 +2010,289 @@ function runModCommand({ name, args }) {
   }
 }
 
-function handleChatMessage(parsed) {
+// Every platform ends up here. who: { platform, login, displayName, subTier, isBroadcaster, isMod }
+function handleChatMessage(rawText, who) {
   // Twitch appends an invisible character to repeated messages; strip it and zero-width chars
-  const text = parsed.message.replace(/[\u{E0000}-\u{E007F}\u200B-\u200D\uFEFF]/gu, '').trim();
+  const text = rawText.replace(/[\u{E0000}-\u{E007F}\u200B-\u200D\uFEFF]/gu, '').trim();
   if (!text) return;
-  const login = parsed.prefix.split('!')[0].toLowerCase();
-  const who = {
-    tags: parsed.tags,
-    login,
-    displayName: parsed.tags['display-name'] || login,
-    subTier: getSubTierFromTags(parsed.tags),
-  };
 
   // Classic join command from the header (e.g. "!join")
   if (text.toLowerCase() === state.joinCommand) {
-    handleJoin(who.displayName, who.subTier);
+    handleJoin(who);
     return;
   }
 
   const cmd = parseChatCommand(text);
   if (!cmd) return;
 
-  if (cmd.name === 'join') { handleJoin(who.displayName, who.subTier); return; }
-  if (cmd.name === 'leave') {
-    if (!state.animating) removeAllByName(who.displayName);
-    return;
-  }
+  if (cmd.name === 'join') { handleJoin(who); return; }
+  if (cmd.name === 'leave') { handleLeave(who); return; }
 
   if (!isModAuthorized(who)) return;
   const message = runModCommand(cmd);
   if (message) setCmdStatus(`@${who.displayName}: ${message}`);
 }
 
-function connectTwitch(channel) {
-  return new Promise((resolve) => {
-    const ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
-    const nick = 'justinfan' + Math.floor(10000 + Math.random() * 90000);
-    let settled = false;
+// --- Chat connections (Twitch, Kick, TikTok) ---
+// Each one is independent, so several can be connected at once. An error is the
+// strings key of the message shown to the user.
+const chatError = (key) => Object.assign(new Error(key), { key });
 
-    ws.onopen = () => {
+// Opens a WebSocket and resolves with it once the handler calls ready(). Rejects if the
+// handler calls fail(key), the socket closes first or nothing happens within timeoutMs.
+function openChatSocket(url, { onOpen, onMessage, errorKey = 'connErrorNetwork', timeoutMs = 8000 }) {
+  return new Promise((resolve, reject) => {
+    let ws;
+    let timer = null;
+    const ready = () => { clearTimeout(timer); resolve(ws); };
+    const fail = (key) => { clearTimeout(timer); reject(chatError(key)); ws.close(); };
+    ws = new WebSocket(url);
+    timer = setTimeout(() => fail(errorKey), timeoutMs);
+    ws.onopen = () => onOpen(ws, ready);
+    ws.onmessage = (event) => onMessage(event.data, { ws, ready, fail });
+    ws.addEventListener('close', () => { clearTimeout(timer); reject(chatError(errorKey)); });
+  });
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    return null;
+  }
+}
+
+// Twitch: anonymous IRC login
+function handleTwitchMessage(parsed) {
+  const { tags } = parsed;
+  const badges = tags.badges || '';
+  const login = parsed.prefix.split('!')[0].toLowerCase();
+  handleChatMessage(parsed.message, {
+    platform: 'twitch',
+    login,
+    displayName: tags['display-name'] || login,
+    subTier: getSubTierFromTags(tags),
+    isBroadcaster: /(^|,)broadcaster\//.test(badges),
+    isMod: tags.mod === '1' || /(^|,)moderator\//.test(badges),
+  });
+}
+
+function connectTwitch(channel) {
+  const nick = 'justinfan' + Math.floor(10000 + Math.random() * 90000);
+  return openChatSocket('wss://irc-ws.chat.twitch.tv:443', {
+    onOpen: (ws) => {
       ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
       ws.send('PASS SCHMOOPIIE');
       ws.send(`NICK ${nick}`);
       ws.send(`JOIN #${channel}`);
-    };
-
-    ws.onmessage = (event) => {
-      const lines = event.data.split('\r\n').filter(Boolean);
-      lines.forEach((line) => {
+    },
+    onMessage: (data, { ws, ready }) => {
+      data.split('\r\n').filter(Boolean).forEach((line) => {
         if (line.startsWith('PING')) {
           ws.send('PONG :tmi.twitch.tv');
           return;
         }
-
         const parsed = parseIrcLine(line);
-
-        if (parsed.command === '001' || parsed.command === 'JOIN') {
-          if (!settled) {
-            settled = true;
-            resolve({ ok: true, ws });
-          }
-        }
-
-        if (parsed.command === 'NOTICE' && !settled) {
-          settled = true;
-          resolve({ ok: false, error: parsed.message || 'connection refused' });
-        }
-
-        if (parsed.command === 'PRIVMSG') handleChatMessage(parsed);
+        if (parsed.command === '001' || parsed.command === 'JOIN') ready();
+        if (parsed.command === 'PRIVMSG') handleTwitchMessage(parsed);
       });
-    };
-
-    ws.onerror = () => {
-      if (!settled) {
-        settled = true;
-        resolve({ ok: false, error: 'websocket-error' });
-      }
-    };
-
-    ws.onclose = () => {
-      state.twitchSocket = null;
-      els.statusText.textContent = t('statusDisconnected');
-      els.connectBtn.disabled = false;
-      els.disconnectBtn.disabled = true;
-      if (!settled) {
-        settled = true;
-        resolve({ ok: false, error: 'closed-before-join' });
-      }
-    };
-
-    // Twitch should confirm the JOIN almost immediately; give up after 8s
-    setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve({ ok: false, error: 'timeout' });
-      }
-    }, 8000);
+    },
   });
 }
 
-els.connectBtn.addEventListener('click', async () => {
-  const channel = els.channelInput.value.trim().replace(/^#/, '').toLowerCase();
-  if (!channel) return;
-  els.connectBtn.disabled = true;
-  els.statusText.textContent = '…';
+// Kick: the website's own public chat feed (Pusher), read-only and without login. The
+// official API only delivers chat to a server (webhooks), which this page does not have.
+// This is not a documented API: Kick changed the key in October 2026 and can do it again.
+// The current one is the "app key" in the reply to
+// POST https://web.kick.com/api/v1/realtime/connection {"accepted_providers":["pusher"]},
+// which only answers to kick.com pages, so it cannot be requested from here.
+const KICK_SOCKET_URL = 'wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.4.0&flash=false';
+const KICK_CHANNELS_URL = 'https://kick.com/api/v2/channels/';
+const KICK_PING_MS = 60000; // Pusher drops connections that are silent for 120 s
 
-  const result = await connectTwitch(channel);
-  if (result.ok) {
-    state.twitchSocket = result.ws;
-    els.statusText.textContent = t('statusConnected', { channel });
-    els.disconnectBtn.disabled = false;
-  } else {
-    els.statusText.textContent = 'Error: ' + result.error;
-    els.connectBtn.disabled = false;
+async function getKickChatroomId(channel) {
+  // Channel addresses use "-" where the username has "_"
+  const slugs = [...new Set([channel, channel.replace(/_/g, '-')])];
+  for (const slug of slugs) {
+    let res;
+    try {
+      res = await fetch(KICK_CHANNELS_URL + encodeURIComponent(slug), { credentials: 'omit' });
+    } catch (err) {
+      throw chatError('connErrorNetwork');
+    }
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data && data.chatroom && data.chatroom.id) return data.chatroom.id;
+      throw chatError('connErrorNetwork');
+    }
+    if (res.status !== 404) throw chatError('connErrorNetwork');
+  }
+  throw chatError('connErrorChannel');
+}
+
+function handleKickMessage(message) {
+  const sender = message && message.sender;
+  if (!sender || !sender.username || typeof message.content !== 'string') return;
+  const badges = ((sender.identity && sender.identity.badges) || []).map((badge) => badge.type);
+  handleChatMessage(message.content, {
+    platform: 'kick',
+    login: sender.username.toLowerCase(),
+    displayName: sender.username,
+    // Kick has a single sub tier; "founder" is the badge of the channel's first subs
+    subTier: badges.includes('subscriber') || badges.includes('founder') ? 1 : 0,
+    isBroadcaster: badges.includes('broadcaster'),
+    isMod: badges.includes('moderator'),
+  });
+}
+
+async function connectKick(channel) {
+  const chatroomId = await getKickChatroomId(channel);
+  const ws = await openChatSocket(KICK_SOCKET_URL, {
+    onOpen: (socket) => socket.send(JSON.stringify({
+      event: 'pusher:subscribe',
+      data: { auth: '', channel: `chatrooms.${chatroomId}.v2` },
+    })),
+    onMessage: (raw, { ws: socket, ready, fail }) => {
+      const packet = parseJson(raw);
+      if (!packet) return;
+      if (packet.event === 'pusher:ping') socket.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
+      else if (packet.event === 'pusher_internal:subscription_succeeded') ready();
+      else if (packet.event === 'pusher:error') fail('connErrorKickRefused');
+      else if (packet.event === 'App\\Events\\ChatMessageEvent') handleKickMessage(parseJson(packet.data));
+    },
+  });
+  const ping = bgTimers.interval(() => ws.send(JSON.stringify({ event: 'pusher:ping', data: {} })), KICK_PING_MS);
+  ws.addEventListener('close', () => bgTimers.clear(ping));
+  return ws;
+}
+
+// TikTok: it has no public chat API, so messages come from the TikFinity desktop app,
+// which reads the LIVE and shares it on this computer. The channel is the one set there.
+const TIKFINITY_SOCKET_URL = 'ws://localhost:21213/';
+
+function handleTikTokMessage(data) {
+  if (!data) return;
+  const user = data.user || data;
+  if (!user.uniqueId || typeof data.comment !== 'string') return;
+  handleChatMessage(data.comment, {
+    platform: 'tiktok',
+    login: String(user.uniqueId).toLowerCase(),
+    displayName: String(user.uniqueId), // the nickname is not unique
+    subTier: user.isSubscriber ? 1 : 0,
+    isBroadcaster: false, // TikFinity does not tell
+    isMod: !!user.isModerator,
+  });
+}
+
+function connectTikTok() {
+  return openChatSocket(TIKFINITY_SOCKET_URL, {
+    errorKey: 'connErrorTikFinity',
+    timeoutMs: 60000, // the browser may be asking for permission to reach the local app
+    onOpen: (ws, ready) => ready(),
+    onMessage: (raw) => {
+      const packet = parseJson(raw);
+      if (packet && packet.event === 'chat') handleTikTokMessage(packet.data);
+    },
+  });
+}
+
+// Accepts a name, "#name", "@name" or the address of the channel
+function readChannel(input) {
+  return input.value.trim().replace(/^(https?:\/\/)?(www\.)?(twitch\.tv|kick\.com)\//i, '')
+    .replace(/^[#@]/, '').replace(/[/?#].*$/, '').toLowerCase();
+}
+
+// status: 'off' | 'connecting' | 'on' | 'error'
+const chatConnections = [
+  { id: 'twitch', name: 'Twitch', input: els.channelInput, open: connectTwitch },
+  { id: 'kick', name: 'Kick', input: els.kickChannelInput, open: connectKick },
+  { id: 'tiktok', name: 'TikTok', input: null, open: connectTikTok },
+].map((conn) => ({
+  ...conn,
+  ws: null,
+  status: 'off',
+  channel: '',
+  errorKey: '',
+  switchEl: document.getElementById(`${conn.id}Switch`),
+  statusEl: document.getElementById(`${conn.id}Status`),
+}));
+
+function renderChatConnections() {
+  chatConnections.forEach((conn) => {
+    const { status, switchEl, statusEl } = conn;
+    paintSwitch(switchEl, status === 'on', 'switchConnect', status === 'connecting');
+    statusEl.classList.toggle('error', status === 'error');
+    if (status === 'connecting') statusEl.textContent = t('connConnecting');
+    else if (status === 'error') statusEl.textContent = t(conn.errorKey);
+    else if (status === 'on') statusEl.textContent = conn.channel ? t('statusConnected', { channel: conn.channel }) : t('connTikFinityOn');
+    else statusEl.textContent = t('statusDisconnected');
+  });
+
+  // Summary under the title, so a dropped chat is noticed with the settings closed
+  const namesWith = (status) => chatConnections.filter((c) => c.status === status).map((c) => c.name).join(', ');
+  const parts = [];
+  if (namesWith('on')) parts.push(t('statusConnected', { channel: namesWith('on') }));
+  if (namesWith('connecting')) parts.push(t('statusConnecting', { names: namesWith('connecting') }));
+  if (namesWith('error')) parts.push(t('statusFailed', { names: namesWith('error') }));
+  els.statusText.textContent = parts.join(' · ') || t('statusDisconnected');
+}
+
+async function connectChat(conn) {
+  const channel = conn.input ? readChannel(conn.input) : '';
+  if (conn.input && !channel) {
+    Object.assign(conn, { status: 'error', errorKey: 'connErrorNoChannel' });
+    renderChatConnections();
+    conn.input.focus();
+    return;
+  }
+  Object.assign(conn, { status: 'connecting', channel, errorKey: '' });
+  renderChatConnections();
+  try {
+    const ws = await conn.open(channel);
+    if (ws.readyState !== WebSocket.OPEN) throw chatError('connErrorDropped');
+    conn.ws = ws;
+    conn.status = 'on';
+    ws.addEventListener('close', () => {
+      if (conn.ws !== ws) return; // closed by the user
+      Object.assign(conn, { ws: null, status: 'error', errorKey: 'connErrorDropped' });
+      renderChatConnections();
+    });
+  } catch (err) {
+    if (!err.key) console.error(`${conn.name} connection failed:`, err);
+    Object.assign(conn, { status: 'error', errorKey: err.key || 'connErrorNetwork' });
+  }
+  renderChatConnections();
+}
+
+function disconnectChat(conn) {
+  const { ws } = conn;
+  Object.assign(conn, { ws: null, status: 'off' });
+  if (ws) ws.close();
+  renderChatConnections();
+}
+
+chatConnections.forEach((conn) => {
+  conn.switchEl.addEventListener('click', () => (conn.status === 'on' ? disconnectChat(conn) : connectChat(conn)));
+  if (conn.input) {
+    conn.input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && ['off', 'error'].includes(conn.status)) connectChat(conn);
+    });
   }
 });
 
-els.disconnectBtn.addEventListener('click', () => {
-  if (state.twitchSocket) {
-    state.twitchSocket.close();
-    state.twitchSocket = null;
+// The Twitch channel is remembered by backup.js
+const KICK_CHANNEL_KEY = 'htz_kick_channel';
+try {
+  els.kickChannelInput.value = localStorage.getItem(KICK_CHANNEL_KEY) || '';
+} catch (err) {
+  // Storage may be unavailable; ignore
+}
+els.kickChannelInput.addEventListener('change', () => {
+  try {
+    localStorage.setItem(KICK_CHANNEL_KEY, els.kickChannelInput.value.trim());
+  } catch (err) {
+    // ignore
   }
-  els.statusText.textContent = t('statusDisconnected');
-  els.connectBtn.disabled = false;
-  els.disconnectBtn.disabled = true;
 });
 
 // "Para participar: <command>" text under the header buttons
@@ -2136,34 +2310,26 @@ els.joinCommandInput.addEventListener('change', () => {
 els.startJoinBtn.addEventListener('click', () => setJoinAccepted(true));
 els.stopJoinBtn.addEventListener('click', () => setJoinAccepted(false));
 
-// One switch per pair of buttons (connect/disconnect, accept/stop joins). The original
-// buttons stay in the page, hidden, as the single source of truth: the switch clicks the
-// one that applies and mirrors their disabled state.
-const connectSwitch = document.getElementById('connectSwitch');
+function paintSwitch(sw, on, key, busy = false) {
+  sw.setAttribute('aria-checked', String(on));
+  sw.disabled = busy;
+  sw.querySelector('.sw-label').textContent = t(`${key}${on ? 'On' : 'Off'}`);
+  sw.title = t(`${key}Title${on ? 'On' : 'Off'}`);
+}
+
+// One switch for the pair of buttons that accept/stop joins. The original buttons stay in
+// the page, hidden, as the single source of truth: the switch clicks the one that applies
+// and mirrors their disabled state.
 const joinSwitch = document.getElementById('joinSwitch');
 function syncSwitches() {
-  const connected = !els.disconnectBtn.disabled;
-  const connecting = els.connectBtn.disabled && els.disconnectBtn.disabled;
-  const joining = !els.stopJoinBtn.disabled;
-  const paint = (sw, on, key, busy = false) => {
-    if (!sw) return;
-    sw.setAttribute('aria-checked', String(on));
-    sw.disabled = busy;
-    sw.querySelector('.sw-label').textContent = t(`${key}${on ? 'On' : 'Off'}`);
-    sw.title = t(`${key.replace('switch', 'switch')}Title${on ? 'On' : 'Off'}`);
-  };
-  paint(connectSwitch, connected, 'switchConnect', connecting);
-  paint(joinSwitch, joining, 'switchJoin');
+  paintSwitch(joinSwitch, !els.stopJoinBtn.disabled, 'switchJoin');
+  renderChatConnections();
 }
-if (connectSwitch) {
-  connectSwitch.addEventListener('click', () => (els.disconnectBtn.disabled ? els.connectBtn : els.disconnectBtn).click());
-  joinSwitch.addEventListener('click', () => (els.stopJoinBtn.disabled ? els.startJoinBtn : els.stopJoinBtn).click());
-  const watcher = new MutationObserver(syncSwitches);
-  [els.connectBtn, els.disconnectBtn, els.startJoinBtn, els.stopJoinBtn].forEach((b) => {
-    watcher.observe(b, { attributes: true, attributeFilter: ['disabled'] });
-  });
-  syncSwitches();
-}
+joinSwitch.addEventListener('click', () => (els.stopJoinBtn.disabled ? els.startJoinBtn : els.stopJoinBtn).click());
+const joinSwitchWatcher = new MutationObserver(syncSwitches);
+[els.startJoinBtn, els.stopJoinBtn].forEach((b) => {
+  joinSwitchWatcher.observe(b, { attributes: true, attributeFilter: ['disabled'] });
+});
 
 els.wheelBox.addEventListener('click', (e) => {
   if (e.target.closest('.eliminated-panel')) return;
@@ -2424,9 +2590,9 @@ els.subBadgeClearBtn.addEventListener('click', () => {
 });
 
 // Channel sub badge from Twitch (Helix chat/badges), using the channel typed in
-// the header and the Client ID/Secret from the Temas tab.
+// the Conexiones tab and the Client ID/Secret from the Temas tab.
 els.subBadgeTwitchBtn.addEventListener('click', async () => {
-  const channel = els.channelInput.value.trim().replace(/^#/, '').toLowerCase();
+  const channel = readChannel(els.channelInput);
   const clientId = els.twitchClientId.value.trim();
   const clientSecret = els.twitchClientSecret.value.trim();
   if (!channel) { setBadgeStatus('badgeNoChannel'); return; }
