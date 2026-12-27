@@ -47,6 +47,22 @@
   <main>
     <div class="left-column"><div class="fill-wrap">
       <section class="participants">
+        <div class="draws">
+          <select id="drawSelect" aria-label="Sorteo" title="Cambiar de sorteo" data-i18n-title="drawSelectTitle"></select>
+          <div class="draws-actions">
+            <button id="drawSaveBtn" class="primary" type="button" data-i18n="drawSave">Guardar</button>
+            <button id="drawNewBtn" type="button" data-i18n="drawNew">Nuevo</button>
+            <button id="drawCopyBtn" class="draw-icon" type="button" title="Guardar como otro sorteo" data-i18n-title="drawCopyTitle">⧉</button>
+            <button id="drawRenameBtn" class="draw-icon" type="button" title="Cambiar nombre" data-i18n-title="drawRenameTitle">✎</button>
+            <button id="drawDeleteBtn" class="draw-icon" type="button" title="Borrar sorteo" data-i18n-title="drawDeleteTitle">✕</button>
+          </div>
+          <div id="drawPrompt" class="draws-prompt" hidden>
+            <p id="drawPromptText"></p>
+            <input id="drawPromptInput" type="text" maxlength="60" aria-labelledby="drawPromptText" />
+            <div id="drawPromptButtons" class="draws-prompt-buttons"></div>
+          </div>
+          <p id="drawStatus" class="draws-status" role="status"></p>
+        </div>
         <h2><span data-i18n="participantsTitle">Participantes</span><small id="participantCount"></small></h2>
         <ul id="participantList"></ul>
         <div class="add-participant">
@@ -478,7 +494,7 @@
       <section class="card">
         <h3 data-i18n="backupExportTitle">Exportar</h3>
         <p class="modal-note" data-i18n="backupExportNote">Nota</p>
-        <div class="togs"><label class="tog"><input id="backupIncludeParticipants" type="checkbox" checked /><span data-i18n="backupIncludeParticipants">Incluir participantes, listas guardadas y registros</span></label><label class="tog"><input id="backupIncludeMedia" type="checkbox" checked /><span data-i18n="backupIncludeMedia">Incluir temas e imágenes (solo en archivo)</span></label><label class="tog"><input id="backupIncludeCreds" type="checkbox" /><span data-i18n="backupIncludeCreds">Incluir credenciales de Twitch</span></label></div>
+        <div class="togs"><label class="tog"><input id="backupIncludeParticipants" type="checkbox" checked /><span data-i18n="backupIncludeParticipants">Incluir participantes, sorteos y listas guardadas, y registros</span></label><label class="tog"><input id="backupIncludeMedia" type="checkbox" checked /><span data-i18n="backupIncludeMedia">Incluir temas e imágenes (solo en archivo)</span></label><label class="tog"><input id="backupIncludeCreds" type="checkbox" /><span data-i18n="backupIncludeCreds">Incluir credenciales de Twitch</span></label></div>
         <p class="modal-note" data-i18n="backupCredsWarning">Aviso</p>
         <div class="row wide"><div class="c"><button id="backupExportFileBtn" data-i18n="backupExportFileBtn" type="button">Descargar archivo</button><button id="backupExportCodeBtn" data-i18n="backupExportCodeBtn" type="button">Copiar código</button></div></div>
         <textarea id="backupCodeOut" class="backup-textarea" rows="3" readonly hidden></textarea>
@@ -508,6 +524,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="app.js?v=42"></script>
-  <script src="backup.js?v=1"></script>
+  <script src="draws.js?v=1"></script>
+  <script src="backup.js?v=2"></script>
 </body>
 </html>
