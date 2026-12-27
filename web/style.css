@@ -1636,6 +1636,11 @@ body.custom-layout .wheel-section { padding-bottom: 0; }
 .modal-box .card .swatches button { width: 30px; height: 30px; min-width: 30px; }
 .strip { display: flex; height: 26px; border-radius: 12px; overflow: hidden; width: 100%; }
 .strip i { flex: 1; }
+/* Connections tab: channel box and its switch on one line */
+.modal-box .row > .conn-row { flex-wrap: nowrap; }
+.modal-box .conn-row input { flex: 1; min-width: 0; }
+.modal-box .conn-status.error { color: #e07070; }
+.modal-box .modal-note a { color: var(--accent); }
 .modal-box .link { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 100%; }
 .modal-box .image-edit-box { margin: 0; }
 .modal-box .badge-preview { display: none; }
@@ -1735,9 +1740,3 @@ body.custom-layout .wheel-section { padding-bottom: 0; }
 }
 .images-menu .menu-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; }
 .images-menu-label { color: var(--muted); font-size: 13px; }
-
-/* Connections tab: channel box and its switch on one line */
-.modal-box .row > .conn-row { flex-wrap: nowrap; }
-.modal-box .conn-row input { flex: 1; min-width: 0; }
-.modal-box .conn-status.error { color: #e07070; }
-.modal-box .modal-note a { color: var(--accent); }
