@@ -4455,6 +4455,7 @@ loadStrings().then(async () => {
   renderParticipants();
   renderLogs();
   updateSettingsVisibility();
+  if (!IS_OVERLAY) initDraws(); // draws.js
   drawWheel();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => drawWheel());
   if (IS_OVERLAY) startOverlayClient();
