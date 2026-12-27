@@ -1736,3 +1736,20 @@ body.custom-layout .wheel-section { padding-bottom: 0; }
 }
 .images-menu .menu-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; }
 .images-menu-label { color: var(--muted); font-size: 13px; }
+
+/* Saved draws: selector and actions on top of the participants panel */
+.draws { flex: none; display: grid; gap: 6px; margin-bottom: 14px; }
+.draws select { width: 100%; padding: 6px 12px; font-weight: 700; text-overflow: ellipsis; }
+.draws button { padding: 6px 10px; font-size: 13px; }
+.draws-actions { display: flex; gap: 5px; }
+.draws-actions button:not(.draw-icon) { flex: 1; }
+.draws-actions .draw-icon { flex: none; width: 31px; padding: 6px 0; }
+.draws button.primary:disabled { background: rgba(255, 255, 255, 0.04); color: var(--muted); }
+.draws-prompt { display: grid; gap: 8px; padding: 10px; border-radius: 14px; background: var(--accent-soft); border: 1px solid var(--accent); }
+.draws-prompt[hidden] { display: none; }
+.draws-prompt p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.draws-prompt input { width: 100%; box-sizing: border-box; }
+.draws-prompt-buttons { display: flex; flex-wrap: wrap; gap: 5px; }
+.draws-prompt-buttons button { flex: 1; }
+.draws-status { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.draws-status:empty { display: none; }

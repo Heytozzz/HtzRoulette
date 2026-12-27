@@ -42,6 +42,10 @@ Diferencias con la versión de escritorio:
 - No hay carpeta `themes/` en disco: los temas (fondo + imágenes de la ruleta) se crean y se guardan directamente desde la app, en el propio navegador (IndexedDB). No se suben a ningún servidor y solo están disponibles en ese navegador/dispositivo.
 - Todo lo demás (modos de ruleta, sub bonus, exportar/importar, paletas, aceptar/detener ingresos) funciona igual que en la app de escritorio.
 
+### Sorteos guardados (versión web)
+
+Encima de la lista de participantes puedes guardar el sorteo actual con un nombre y cambiar entre los que tengas guardados. Cada sorteo guarda sus participantes, subs, eliminados, ganadores y las opciones de los grupos "Sorteo" y "Subs". Un punto (●) indica que hay cambios sin guardar; al cambiar de sorteo se pregunta si quieres guardarlos o descartarlos. Se guardan en el navegador y se incluyen en el respaldo.
+
 ## Descargar la app
 
 No hace falta instalar Node.js ni Electron en tu PC. Cada vez que se sube un cambio a la rama `main`, GitHub Actions compila automáticamente un `.exe` portable para Windows.
