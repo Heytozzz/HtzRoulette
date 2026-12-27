@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=37" />
+  <link rel="stylesheet" href="style.css?v=38" />
   <script src="analytics.js?v=1" defer></script>
 </head>
 <body>
@@ -22,19 +22,12 @@
           <a class="gear-btn kofi-btn" href="https://ko-fi.com/heytoz" target="_blank" rel="noopener noreferrer" title="Apoyar en Ko-fi" data-i18n-title="kofiTitle"><img src="kofi_symbol.png" alt="Ko-fi" width="25" height="20" /></a>
           <button id="imagesBtn" class="gear-btn" title="Imágenes" data-i18n-title="imagesBtnTitle" aria-haspopup="true" aria-expanded="false">🖼</button>
           <button id="timerBtn" class="gear-btn" title="Temporizador" data-i18n-title="timerBtnTitle">⏱</button>
-          <button id="gearBtn" class="gear-btn" title="Aspecto" data-i18n-title="settingsGearTitle">⚙</button>
+          <button id="gearBtn" class="gear-btn" title="Configuración" data-i18n-title="settingsTitle">⚙</button>
         </div>
         <div class="join-hint"><span data-i18n="joinHintLabel">Para participar:</span> <strong id="joinHintCmd">!join</strong></div>
       </div>
     </div>
     <div class="conn">
-      <div class="connection-bar">
-        <label class="sr-only" for="channelInput" data-i18n="channelLabel">Canal de Twitch</label>
-        <input id="channelInput" type="text" data-i18n-placeholder="channelPlaceholder" placeholder="nombre_del_canal" />
-        <button id="connectSwitch" class="sw" type="button" role="switch" aria-checked="false"><span class="knob"></span><span class="sw-label">Conectar</span></button>
-        <button id="connectBtn" hidden data-i18n="connect">Conectar</button>
-        <button id="disconnectBtn" hidden data-i18n="disconnect" disabled>Desconectar</button>
-      </div>
       <div class="join-command-bar">
         <label class="sr-only" for="joinCommandInput" data-i18n="joinCommandLabel">Comando para unirse</label>
         <input id="joinCommandInput" type="text" value="!join" size="8" />
@@ -321,7 +314,8 @@
       </div>
       <div class="modal-body">
       <div class="tab-bar" role="tablist">
-        <button class="tab-btn active" data-tab="appearance" role="tab"><span class="i">🎨</span><span data-i18n="appearanceTitle">Aspecto</span></button>
+        <button class="tab-btn active" data-tab="connections" role="tab"><span class="i">🔌</span><span data-i18n="tabConnections">Conexiones</span></button>
+        <button class="tab-btn" data-tab="appearance" role="tab"><span class="i">🎨</span><span data-i18n="appearanceTitle">Aspecto</span></button>
         <button class="tab-btn" data-tab="text" role="tab"><span class="i">🔤</span><span data-i18n="tabText">Texto</span></button>
         <button class="tab-btn" data-tab="sound" role="tab"><span class="i">🔊</span><span data-i18n="tabSound">Sonido</span></button>
         <button class="tab-btn" data-tab="timer" role="tab"><span class="i">⏱</span><span data-i18n="tabTimer">Temporizador</span></button>
@@ -333,7 +327,25 @@
         <button class="tab-btn" data-tab="debug" role="tab"><span class="i">🛠</span><span data-i18n="debugSubcategory">Debug</span></button>
       </div>
       <div class="tab-panels">
-      <div class="settings-tab" data-tab="appearance" role="tabpanel">
+      <div class="settings-tab" data-tab="connections" role="tabpanel">
+      <section class="card">
+        <h3>Twitch</h3>
+        <div class="row"><label for="channelInput" data-i18n="channelLabel">Canal de Twitch</label><div class="c conn-row"><input id="channelInput" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="channelPlaceholder" placeholder="nombre_del_canal" /><button id="twitchSwitch" class="sw" type="button" role="switch" aria-checked="false" aria-label="Twitch"><span class="knob"></span><span class="sw-label">Conectar</span></button></div></div>
+        <p id="twitchStatus" class="modal-note conn-status" role="status">Desconectado</p>
+      </section>
+      <section class="card">
+        <h3>Kick</h3>
+        <div class="row"><label for="kickChannelInput" data-i18n="kickChannelLabel">Canal de Kick</label><div class="c conn-row"><input id="kickChannelInput" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="channelPlaceholder" placeholder="nombre_del_canal" /><button id="kickSwitch" class="sw" type="button" role="switch" aria-checked="false" aria-label="Kick"><span class="knob"></span><span class="sw-label">Conectar</span></button></div></div>
+        <p id="kickStatus" class="modal-note conn-status" role="status">Desconectado</p>
+      </section>
+      <section class="card">
+        <h3>TikTok</h3>
+        <div class="row"><span data-i18n="tiktokRow">Chat del LIVE</span><div class="c"><button id="tiktokSwitch" class="sw" type="button" role="switch" aria-checked="false" aria-label="TikTok"><span class="knob"></span><span class="sw-label">Conectar</span></button></div></div>
+        <p id="tiktokStatus" class="modal-note conn-status" role="status">Desconectado</p>
+        <p class="modal-note"><span data-i18n="tiktokNote">Nota</span> <a href="https://tikfinity.zerody.one/" target="_blank" rel="noopener noreferrer" data-i18n="tiktokLink">Abrir la web de TikFinity</a></p>
+      </section>
+      </div>
+      <div class="settings-tab hidden" data-tab="appearance" role="tabpanel">
       <section class="card">
                 <div class="row"><span data-i18n="wheelScaleLabel">Escala de la ruleta</span><div class="c"><input id="wheelScaleSlider" type="range" min="50" max="150" step="5" value="100" /><span class="val" data-for="wheelScaleSlider">100%</span></div></div>
         <div class="row"><span data-i18n="wheelFontSizeLabel">Tamaño de letra de la ruleta</span><div class="c"><input id="wheelFontSizeSlider" type="range" min="50" max="200" step="5" value="100" /><span class="val" data-for="wheelFontSizeSlider">100%</span></div></div>
@@ -511,7 +523,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="app.js?v=41"></script>
+  <script src="app.js?v=42"></script>
   <script src="draws.js?v=1"></script>
   <script src="backup.js?v=2"></script>
 </body>

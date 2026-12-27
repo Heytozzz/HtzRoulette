@@ -34,7 +34,17 @@ Selecciona el tema y el modo de imagen de la ruleta desde el botón de engranaje
 
 ## Versión web (sin descargar nada)
 
-Además del `.exe` de escritorio, el repo incluye una versión 100% web en la carpeta `web/` — corre en cualquier navegador, sin instalar nada, y se conecta al chat de Twitch directo desde el navegador (usando `tmi.js` vía WebSocket).
+Además del `.exe` de escritorio, el repo incluye una versión 100% web en la carpeta `web/` — corre en cualquier navegador, sin instalar nada, y se conecta al chat directo desde el navegador.
+
+### Conectar el chat (Twitch, Kick y TikTok)
+
+Las conexiones están en el botón de engranaje (⚙) → **Conexiones**. Se pueden tener varias a la vez: todas alimentan la misma lista y un mismo nombre solo entra una vez.
+
+- **Twitch:** escribe el canal y pulsa **Conectar**. No hace falta iniciar sesión.
+- **Kick:** igual que Twitch. Usa el chat público de la web de Kick, que no es una API documentada: si Kick lo cambia, habrá que actualizar `KICK_SOCKET_URL` en `web/app.js`.
+- **TikTok:** TikTok no ofrece una API pública para leer el chat del LIVE, así que hace falta la app de escritorio [TikFinity](https://tikfinity.zerody.one/) abierta en el mismo equipo y conectada a tu LIVE. El navegador puede pedir permiso para acceder a apps locales.
+
+En la whitelist de comandos de mod, un nombre solo se refiere a Twitch; para las otras plataformas escribe `kick:usuario` o `tiktok:usuario`.
 
 **Configuración única (una sola vez):** en GitHub, ve a `Settings` → `Pages` → en "Build and deployment" → "Source" elige **GitHub Actions**. Después de eso, cada push a `main` que toque la carpeta `web/` la publica automáticamente en `https://heytozzz.github.io/HtzRoulette/`.
 
