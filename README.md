@@ -58,6 +58,14 @@ Encima de la lista de participantes puedes guardar el sorteo actual con un nombr
 
 **Reiniciar sorteo** vuelve al último guardado y devuelve a la ruleta a eliminados y ganadores. **Vaciar lista** quita a todos. Las dos acciones se pueden deshacer durante unos segundos. El botón ↩ junto a cada eliminado lo devuelve al sorteo. Desde el chat, `!htz guardar sorteo <nombre>` y `!htz cargar sorteo <nombre>` usan los mismos sorteos.
 
+### Reglas, historial y presentación (versión web)
+
+- **Excluir a quien ya ganó:** quien aparece en el historial no puede entrar desde el chat y se quita de la ruleta al girar.
+- **Confirmar en el chat:** el ganador tiene los segundos que elijas para escribir en el chat. Si no responde, se vuelve a girar (en Eliminatoria, su puesto pasa al último eliminado).
+- **Historial:** fecha, sorteo y ganadores de cada resultado, en el botón "Historial" del panel Ganadores.
+- **Modo presentación (⛶):** oculta las opciones y agranda la ruleta.
+- **Atajos:** espacio (girar), B (barajar), Ctrl+Z (deshacer), / (buscar), M (silenciar), F (presentación).
+
 ## Descargar la app
 
 No hace falta instalar Node.js ni Electron en tu PC. Cada vez que se sube un cambio a la rama `main`, GitHub Actions compila automáticamente un `.exe` portable para Windows.

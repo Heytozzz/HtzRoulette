@@ -73,6 +73,7 @@ function initDraws() {
       participants: [...state.participants],
       recentOrder: [...state.recentOrder],
       subNames: [...state.subNames],
+      platforms: platformsInDraw(),
       eliminatedLog: [...state.eliminatedLog],
       winnersLog: [...state.winnersLog],
       winnersBase: state.winnersBase,
@@ -98,6 +99,7 @@ function initDraws() {
     state.participants = names(data.participants);
     state.recentOrder = names(data.recentOrder);
     state.subNames = new Set(names(data.subNames));
+    Object.entries(data.platforms || {}).forEach(([n, p]) => state.participantPlatform.set(n, p));
     state.eliminatedLog = names(data.eliminatedLog);
     state.winnersLog = names(data.winnersLog);
     state.winnersBase = Math.min(Number(data.winnersBase) || 0, state.winnersLog.length);
@@ -461,5 +463,5 @@ function initDraws() {
   if (active && fingerprint(captureDraw(), false) === fingerprint(active.data, false)) applyResult(active.data);
   refresh();
 
-  return { has: (name) => !!byName(name), saveByName, openByName, empty };
+  return { has: (name) => !!byName(name), saveByName, openByName, empty, withUndo, activeName: () => (activeDraw() || { name: '' }).name };
 }
