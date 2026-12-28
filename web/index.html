@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=38" />
+  <link rel="stylesheet" href="style.css?v=39" />
   <script src="analytics.js?v=1" defer></script>
 </head>
 <body>
@@ -15,7 +15,7 @@
     <div class="header-top">
       <div class="title-wrap">
         <h1 data-i18n="headerTitle">HtzRoulette</h1>
-        <span id="statusText" data-i18n="statusDisconnected">Desconectado</span>
+        <button id="statusText" class="status-link" type="button" title="Abrir Conexiones" data-i18n-title="openConnections">Desconectado</button>
       </div>
       <div class="header-actions">
         <div class="icons">
@@ -34,10 +34,7 @@
         <button id="joinSwitch" class="sw" type="button" role="switch" aria-checked="false"><span class="knob"></span><span class="sw-label">Aceptar ingresos</span></button>
         <button id="startJoinBtn" hidden data-i18n="startJoinBtn">Aceptar ingresos</button>
         <button id="stopJoinBtn" hidden data-i18n="stopJoinBtn" disabled>Detener ingresos</button>
-        <label class="inline-label tog">
-          <input id="subsOnlyCheckbox" type="checkbox" />
-          <span data-i18n="subsOnlyLabel">Solo suscriptores</span>
-        </label>
+        <label class="sw"><input id="subsOnlyCheckbox" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="subsOnlyLabel">Solo suscriptores</span></label>
         <span id="joinStatusText" data-i18n="joinStopped">Ingresos detenidos</span>
         <span id="cmdStatusText" class="cmd-status"></span>
       </div>
@@ -51,10 +48,14 @@
           <select id="drawSelect" aria-label="Sorteo" title="Cambiar de sorteo" data-i18n-title="drawSelectTitle"></select>
           <div class="draws-actions">
             <button id="drawSaveBtn" class="primary" type="button" data-i18n="drawSave">Guardar</button>
-            <button id="drawNewBtn" type="button" data-i18n="drawNew">Nuevo</button>
-            <button id="drawCopyBtn" class="draw-icon" type="button" title="Guardar como otro sorteo" data-i18n-title="drawCopyTitle">⧉</button>
-            <button id="drawRenameBtn" class="draw-icon" type="button" title="Cambiar nombre" data-i18n-title="drawRenameTitle">✎</button>
-            <button id="drawDeleteBtn" class="draw-icon" type="button" title="Borrar sorteo" data-i18n-title="drawDeleteTitle">✕</button>
+            <button id="drawRestartBtn" type="button" data-i18n="drawRestart">↺ Reiniciar sorteo</button>
+            <button id="drawMenuBtn" class="draw-icon" type="button" title="Más opciones" data-i18n-title="drawMenuTitle" aria-haspopup="true" aria-expanded="false">⋯</button>
+          </div>
+          <div id="drawMenu" class="draws-menu" hidden>
+            <button id="drawNewBtn" type="button" data-i18n="drawNew">Nuevo sorteo</button>
+            <button id="drawCopyBtn" type="button" data-i18n="drawCopy">Guardar como otro</button>
+            <button id="drawRenameBtn" type="button" data-i18n="drawRenameItem">Cambiar nombre</button>
+            <button id="drawDeleteBtn" type="button" data-i18n="drawDelete">Borrar sorteo</button>
           </div>
           <div id="drawPrompt" class="draws-prompt" hidden>
             <p id="drawPromptText"></p>
@@ -71,10 +72,7 @@
             <button id="manualAddBtn" class="primary" title="Añadir" data-i18n-title="addBtn">+</button>
           </div>
           <div class="add-row">
-            <label class="inline-label tog">
-              <input id="manualSubCheckbox" type="checkbox" />
-              <span data-i18n="isSubLabel">Es sub</span>
-            </label>
+            <label class="sw"><input id="manualSubCheckbox" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="isSubLabel">Es sub</span></label>
             <select id="manualSubTier" class="hidden">
               <option value="1" data-i18n="tier1">Tier 1</option>
               <option value="2" data-i18n="tier2">Tier 2</option>
@@ -161,7 +159,7 @@
               <option value="wheel" data-i18n="spinStyleWheel">Normal</option>
               <option value="arrows" data-i18n="spinStyleArrows">Girar las flechas</option>
             </select>
-            <label class="tog"><input id="idleSpinCheckbox" type="checkbox" checked /><span data-i18n="idleSpinLabel">Giro lento en espera</span></label>
+            <label class="sw"><input id="idleSpinCheckbox" type="checkbox" checked /><span class="knob"></span><span class="sw-label" data-i18n="idleSpinLabel">Giro lento en espera</span></label>
             <label data-i18n="idleSpeedLabel">Velocidad en espera</label>
             <select id="idleSpinSpeed">
               <option value="3" data-i18n="idleSpeedVerySlow">Muy lenta</option>
@@ -177,10 +175,7 @@
           <div class="grp">
             <h3 data-i18n="groupSubs">Subs</h3>
             <div class="mode-options">
-              <label class="inline-label tog">
-                <input id="subBonusCheckbox" type="checkbox" />
-                <span data-i18n="subBonusLabel">Activar bonificación de sub</span>
-              </label>
+              <label class="sw"><input id="subBonusCheckbox" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="subBonusLabel">Activar bonificación de sub</span></label>
               <div id="subBonusRow" class="hidden">
                 <label data-i18n="extraTier1Label">Extra Tier 1</label>
                 <input id="subExtraTier1" type="number" min="0" max="20" value="1" />
@@ -207,7 +202,6 @@
           </div>
           <textarea id="importExportArea" rows="4" data-i18n-placeholder="importExportPlaceholder" placeholder="Un nombre por línea"></textarea>
         </div>
-        <div class="swatches palette-swatches" id="paletteSwatches" aria-label="Paleta"></div>
       </section>
     </div>
   </main>
@@ -476,8 +470,8 @@
         <p class="modal-note" data-i18n="cmdHelpNote">Nota</p>
       </section>
       <section class="card">
-        <h3 data-i18n="savedListsTitle">Listas guardadas</h3>
-        <div id="savedListsContainer"></div>
+        <h3 data-i18n="cmdDrawsTitle">Sorteos desde el chat</h3>
+        <p class="modal-note" data-i18n="cmdDrawsNote">«!htz guardar sorteo Teclado» y «!htz cargar sorteo Teclado» usan los mismos sorteos del selector de la página principal. «guardar lista» y «cargar lista» siguen funcionando.</p>
       </section>
       </div>
       <div class="settings-tab hidden" data-tab="overlays" role="tabpanel">
@@ -494,7 +488,7 @@
       <section class="card">
         <h3 data-i18n="backupExportTitle">Exportar</h3>
         <p class="modal-note" data-i18n="backupExportNote">Nota</p>
-        <div class="togs"><label class="tog"><input id="backupIncludeParticipants" type="checkbox" checked /><span data-i18n="backupIncludeParticipants">Incluir participantes, sorteos y listas guardadas, y registros</span></label><label class="tog"><input id="backupIncludeMedia" type="checkbox" checked /><span data-i18n="backupIncludeMedia">Incluir temas e imágenes (solo en archivo)</span></label><label class="tog"><input id="backupIncludeCreds" type="checkbox" /><span data-i18n="backupIncludeCreds">Incluir credenciales de Twitch</span></label></div>
+        <div class="togs"><label class="tog"><input id="backupIncludeParticipants" type="checkbox" checked /><span data-i18n="backupIncludeParticipants">Incluir participantes, sorteos guardados y registros</span></label><label class="tog"><input id="backupIncludeMedia" type="checkbox" checked /><span data-i18n="backupIncludeMedia">Incluir temas e imágenes (solo en archivo)</span></label><label class="tog"><input id="backupIncludeCreds" type="checkbox" /><span data-i18n="backupIncludeCreds">Incluir credenciales de Twitch</span></label></div>
         <p class="modal-note" data-i18n="backupCredsWarning">Aviso</p>
         <div class="row wide"><div class="c"><button id="backupExportFileBtn" data-i18n="backupExportFileBtn" type="button">Descargar archivo</button><button id="backupExportCodeBtn" data-i18n="backupExportCodeBtn" type="button">Copiar código</button></div></div>
         <textarea id="backupCodeOut" class="backup-textarea" rows="3" readonly hidden></textarea>
@@ -523,8 +517,9 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="app.js?v=42"></script>
-  <script src="draws.js?v=1"></script>
+  <div id="undoToast" class="undo-toast" role="status" hidden><span id="undoText"></span><button id="undoBtn" class="primary" type="button" data-i18n="undo">Deshacer</button></div>
+  <script src="app.js?v=43"></script>
+  <script src="draws.js?v=2"></script>
   <script src="backup.js?v=2"></script>
 </body>
 </html>

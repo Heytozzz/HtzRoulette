@@ -591,7 +591,6 @@ body.overlay-eliminated #overlayRoot { align-items: flex-start; }
 /* Chat commands */
 .cmd-status { font-size: 12px; opacity: 0.85; margin-left: 8px; }
 #modCmdWhitelist { width: 100%; box-sizing: border-box; }
-.saved-list-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
 
 /* Settings modal tabs */
 .tab-bar {
@@ -1742,7 +1741,7 @@ body.custom-layout .wheel-section { padding-bottom: 0; }
 .images-menu-label { color: var(--muted); font-size: 13px; }
 
 /* Saved draws: selector and actions on top of the participants panel */
-.draws { flex: none; display: grid; gap: 6px; margin-bottom: 14px; }
+.draws { position: relative; flex: none; display: grid; gap: 6px; margin-bottom: 14px; }
 .draws select { width: 100%; padding: 6px 12px; font-weight: 700; text-overflow: ellipsis; }
 .draws button { padding: 6px 10px; font-size: 13px; }
 .draws-actions { display: flex; gap: 5px; }
@@ -1757,3 +1756,30 @@ body.custom-layout .wheel-section { padding-bottom: 0; }
 .draws-prompt-buttons button { flex: 1; }
 .draws-status { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .draws-status:empty { display: none; }
+
+/* Status link, draws menu, return buttons, undo message and a wheel of stable size */
+.status-link { background: transparent; border: 0; padding: 4px 8px; font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 7px; }
+.status-link::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #8b8794; }
+.status-link:hover { color: var(--text); text-decoration: underline; }
+.draws-menu { position: absolute; z-index: 20; top: 76px; right: 0; width: 190px; display: grid; gap: 2px; padding: 6px; border-radius: 16px; background: #1c1828; border: 1px solid var(--glass-edge); box-shadow: 0 18px 40px -12px #000; }
+.draws-menu[hidden] { display: none; }
+.draws-menu button { border: 0; background: transparent; text-align: left; border-radius: 11px; padding: 8px 12px; font-size: 14px; }
+.draws-menu button:disabled { opacity: 0.5; }
+.draws-menu button:hover:not(:disabled) { background: var(--accent-soft); }
+.draws-actions #drawRestartBtn { flex: 1.7; padding-inline: 6px; white-space: nowrap; }
+.participants li.empty-row { display: block; background: none; color: var(--muted); padding: 4px 0; font-size: 13px; height: auto; }
+.participants li .name-wrap { display: flex; align-items: center; gap: 5px; overflow: hidden; }
+.full-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eliminated-panel li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 5px 4px 12px; }
+.back-btn { flex: none; width: 30px; height: 28px; padding: 0; border-radius: 9px; border-color: transparent; background: transparent; color: var(--muted); }
+.back-btn:hover { color: var(--text); }
+.grp > .sw { grid-column: 1 / -1; justify-self: start; color: var(--muted); }
+.grp > .sw input, .grp .sw input { width: 0; padding: 0; }
+.grp .mode-options > .sw { grid-column: 1 / -1; justify-self: start; }
+.sw { font-size: 13px; }
+#modeStatus { min-height: 18px; }
+@media (min-width: 901px) { body:not(.custom-layout) .participants-controls #importExportArea { flex: 1; min-height: 70px; } }
+@media (min-width: 1101px) { .options-row { min-height: 214px; } }
+.undo-toast { position: fixed; z-index: 60; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 9px 10px 9px 18px; border-radius: 18px; background: #1c1828; border: 1px solid var(--accent); box-shadow: 0 18px 40px -12px #000; font-size: 14px; }
+.undo-toast[hidden] { display: none; }
+.grp label.sw { display: inline-flex; width: fit-content; }
