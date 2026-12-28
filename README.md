@@ -56,6 +56,8 @@ Diferencias con la versión de escritorio:
 
 Encima de la lista de participantes puedes guardar el sorteo actual con un nombre y cambiar entre los que tengas guardados. Cada sorteo guarda sus participantes, subs, eliminados, ganadores y las opciones de los grupos "Sorteo" y "Subs". Un punto (●) indica que hay cambios sin guardar; al cambiar de sorteo se pregunta si quieres guardarlos o descartarlos. Se guardan en el navegador y se incluyen en el respaldo.
 
+**Reiniciar sorteo** vuelve al último guardado y devuelve a la ruleta a eliminados y ganadores. **Vaciar lista** quita a todos. Las dos acciones se pueden deshacer durante unos segundos. El botón ↩ junto a cada eliminado lo devuelve al sorteo. Desde el chat, `!htz guardar sorteo <nombre>` y `!htz cargar sorteo <nombre>` usan los mismos sorteos.
+
 ## Descargar la app
 
 No hace falta instalar Node.js ni Electron en tu PC. Cada vez que se sube un cambio a la rama `main`, GitHub Actions compila automáticamente un `.exe` portable para Windows.

@@ -5,6 +5,7 @@
 // Loaded after app.js: uses its globals (state, els, t, saveState, resetParticipants...).
 // app.js calls initDraws() once the saved state has been applied.
 const DRAWS_KEY = 'htz_draws';
+const OLD_LISTS_KEY = 'htz_saved_lists';
 const DRAW_NAME_MAX = 60;
 // Controls whose value belongs to a draw
 const DRAW_VALUE_CONTROLS = [
@@ -18,6 +19,9 @@ function initDraws() {
     select: $('drawSelect'),
     saveBtn: $('drawSaveBtn'),
     newBtn: $('drawNewBtn'),
+    restartBtn: $('drawRestartBtn'),
+    menuBtn: $('drawMenuBtn'),
+    menu: $('drawMenu'),
     copyBtn: $('drawCopyBtn'),
     renameBtn: $('drawRenameBtn'),
     deleteBtn: $('drawDeleteBtn'),
@@ -71,6 +75,7 @@ function initDraws() {
       subNames: [...state.subNames],
       eliminatedLog: [...state.eliminatedLog],
       winnersLog: [...state.winnersLog],
+      winnersBase: state.winnersBase,
       controls,
       subBonus: els.subBonusCheckbox.checked,
       winnerText: els.winnerText.textContent,
@@ -95,6 +100,7 @@ function initDraws() {
     state.subNames = new Set(names(data.subNames));
     state.eliminatedLog = names(data.eliminatedLog);
     state.winnersLog = names(data.winnersLog);
+    state.winnersBase = Math.min(Number(data.winnersBase) || 0, state.winnersLog.length);
     const controls = data.controls || {};
     DRAW_VALUE_CONTROLS.forEach((k) => {
       if (typeof controls[k] === 'string') els[k].value = controls[k];
@@ -151,6 +157,9 @@ function initDraws() {
     ui.select.value = store.activeId || '';
     ui.saveBtn.disabled = !dirty;
     ui.saveBtn.title = t(dirty ? 'drawSaveTitle' : 'drawSavedTitle');
+    const active = activeDraw();
+    ui.restartBtn.disabled = !active || fingerprint(captureDraw(), true) === fingerprint(restarted(active.data), true);
+    ui.restartBtn.title = t(active ? 'drawRestartTitle' : 'drawRestartUnsaved');
     [ui.copyBtn, ui.renameBtn, ui.deleteBtn].forEach((b) => { b.disabled = !store.activeId; });
   }
 
@@ -347,6 +356,95 @@ function initDraws() {
     });
   });
 
+  // --- Restart and empty, both with undo ---
+  // Last saved copy with its eliminated and winners back on the wheel
+  function restarted(data) {
+    const participants = [...names(data.participants), ...names(data.eliminatedLog)];
+    names(data.winnersLog).forEach((n) => { if (!participants.includes(n)) participants.push(n); });
+    return { ...data, participants, eliminatedLog: [], winnersLog: [], winnersBase: 0, winnerText: '', modeStatus: '', finished: false };
+  }
+  let undoTimer = null;
+  function withUndo(text, action) {
+    if (busy()) return;
+    const before = captureDraw();
+    const beforeId = store.activeId;
+    action();
+    closePrompt();
+    $('undoText').textContent = text;
+    $('undoToast').hidden = false;
+    $('undoBtn').onclick = () => {
+      if (busy()) return;
+      const known = beforeId === null || store.items.some((d) => d.id === beforeId);
+      if (store.activeId !== beforeId && !commit(() => { store.activeId = known ? beforeId : null; })) return;
+      applyDraw(before);
+      closePrompt();
+      $('undoToast').hidden = true;
+    };
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => { $('undoToast').hidden = true; }, 10000);
+  }
+  ui.restartBtn.addEventListener('click', () => {
+    const draw = activeDraw();
+    withUndo(t('drawRestarted', { name: draw.name }), () => applyDraw(restarted(draw.data)));
+  });
+  function empty() {
+    if (state.participants.length + state.eliminatedLog.length + state.winnersLog.length === 0) return;
+    withUndo(t('listEmptied'), resetParticipants);
+  }
+  els.resetBtn.addEventListener('click', empty);
+
+  // --- Chat commands: same draws, no questions; opening one can be undone ---
+  const byName = (name) => store.items.find((d) => d.name.toLowerCase() === name.trim().slice(0, DRAW_NAME_MAX).toLowerCase());
+  function saveByName(rawName) {
+    if (busy()) return t('cmdBusy');
+    const known = byName(rawName);
+    const name = known ? known.name : rawName.trim().slice(0, DRAW_NAME_MAX);
+    const previousId = store.activeId;
+    if (known) store.activeId = known.id;
+    if (!(known ? saveActive() : saveAsNew(name))) {
+      store.activeId = previousId;
+      return t('drawStorageError');
+    }
+    closePrompt();
+    return t('cmdDrawSaved', { name, n: state.participants.length });
+  }
+  function openByName(rawName) {
+    if (busy()) return t('cmdBusy');
+    const known = byName(rawName);
+    if (!known) return t('cmdDrawNotFound', { name: rawName });
+    let ok = false;
+    withUndo(t('drawOpened', { name: known.name }), () => { ok = openDraw(known.id); });
+    return ok ? t('cmdDrawLoaded', { name: known.name, n: state.participants.length }) : t('drawStorageError');
+  }
+
+  // Lists saved with the old chat commands become draws, once
+  function importOldLists() {
+    let lists = null;
+    try {
+      lists = JSON.parse(localStorage.getItem(OLD_LISTS_KEY));
+    } catch (err) {
+      return;
+    }
+    if (!lists || typeof lists !== 'object') return;
+    const { controls, subBonus } = captureDraw();
+    const added = Object.keys(lists).filter((k) => lists[k] && Array.isArray(lists[k].participants)).map((k, i) => ({
+      id: `list-${Date.now().toString(36)}-${i}`,
+      name: byName(k) ? `${k} (lista)` : k,
+      savedAt: lists[k].savedAt || Date.now(),
+      data: { participants: names(lists[k].participants), subNames: names(lists[k].subNames), controls, subBonus },
+    }));
+    if (commit(() => { store.items.push(...added); })) localStorage.removeItem(OLD_LISTS_KEY);
+  }
+
+  // --- "More" menu ---
+  function toggleMenu(open) {
+    ui.menu.hidden = !open;
+    ui.menuBtn.setAttribute('aria-expanded', String(open));
+  }
+  ui.menuBtn.addEventListener('click', () => toggleMenu(ui.menu.hidden));
+  document.addEventListener('click', (e) => { if (!ui.menuBtn.contains(e.target)) toggleMenu(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleMenu(false); });
+
   // --- Keep the "unsaved changes" mark up to date ---
   const watcher = new MutationObserver(queueRefresh);
   [els.participantList, els.eliminatedLogList, els.winnersLogList, els.winnerText, els.modeStatus].forEach((el) => {
@@ -358,7 +456,10 @@ function initDraws() {
 
   // The page state keeps the list and logs but not the result texts: after a reload,
   // bring them back from the saved draw when it is the same draw, untouched.
+  importOldLists();
   const active = activeDraw();
   if (active && fingerprint(captureDraw(), false) === fingerprint(active.data, false)) applyResult(active.data);
   refresh();
+
+  return { has: (name) => !!byName(name), saveByName, openByName, empty };
 }

@@ -16,6 +16,7 @@ const state = {
   rotation: 0,
   eliminatedLog: [],
   winnersLog: [],
+  winnersBase: 0, // entries of winnersLog that come from the normal mode
   autoTimer: null,
   colorPalette: 'red',
   // Sub text colors on the wheel; null = default (fill: white, stroke/glow: theme color)
@@ -226,7 +227,6 @@ const els = {
   modCmdEnabled: document.getElementById('modCmdEnabled'),
   modCmdAllowMods: document.getElementById('modCmdAllowMods'),
   modCmdWhitelist: document.getElementById('modCmdWhitelist'),
-  savedListsContainer: document.getElementById('savedListsContainer'),
   subFillColor: document.getElementById('subFillColor'),
   subFillReset: document.getElementById('subFillReset'),
   subFillHint: document.getElementById('subFillHint'),
@@ -425,10 +425,6 @@ els.wheelFontSizeSlider.addEventListener('input', () => {
 });
 
 // --- Participants list ---
-function truncateName(name, max = 10) {
-  return name.length > max ? `${name.slice(0, max)}...` : name;
-}
-
 function createSubBadgeElement() {
   if (state.subCrown === 'none') return null;
   if (state.subCrown === 'icon' && state.subBadgeUrl) {
@@ -475,6 +471,7 @@ function renderParticipants() {
   if (state.participants.length === 0) {
     if (!IS_OVERLAY) {
       const li = document.createElement('li');
+      li.className = 'empty-row';
       li.textContent = t('empty');
       els.participantList.appendChild(li);
     }
@@ -496,7 +493,8 @@ function renderParticipants() {
     nameWrap.className = 'name-wrap';
 
     const nameSpan = document.createElement('span');
-    nameSpan.textContent = truncateName(name);
+    nameSpan.className = 'full-name';
+    nameSpan.textContent = name;
     nameSpan.title = name;
     if (state.subNames.has(name)) {
       nameSpan.classList.add('sub-name');
@@ -646,11 +644,41 @@ function shuffleParticipants() {
   drawWheel();
 }
 
+// Puts one eliminated entry back on the wheel (one slot)
+function returnEliminated(index) {
+  if (state.animating) return;
+  const [name] = state.eliminatedLog.splice(index, 1);
+  if (name === undefined) return;
+  state.participants.push(name);
+  const left = new Set(state.participants).size;
+  if (state.spinning && left > getSettings().eliminationFinalWinnersCount) {
+    state.spinning = false;
+    els.winnerText.textContent = '';
+  }
+  els.modeStatus.textContent = t('returned', { name });
+  renderParticipants();
+  renderLogs();
+  drawWheel();
+}
+
 function renderLogs() {
   els.eliminatedLogList.innerHTML = '';
-  [...state.eliminatedLog].reverse().forEach((name) => {
+  [...state.eliminatedLog].reverse().forEach((name, i) => {
     const li = document.createElement('li');
-    li.textContent = name;
+    const label = document.createElement('span');
+    label.className = 'full-name';
+    label.textContent = name;
+    li.appendChild(label);
+    if (!IS_OVERLAY) {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'back-btn';
+      back.textContent = '↩';
+      back.title = t('returnTitle', { name });
+      back.setAttribute('aria-label', back.title);
+      back.addEventListener('click', () => returnEliminated(state.eliminatedLog.length - 1 - i));
+      li.appendChild(back);
+    }
     els.eliminatedLogList.appendChild(li);
   });
 
@@ -838,6 +866,22 @@ function drawRim(cx, cy, radius) {
     ctx.fill();
   }
   ctx.restore();
+}
+
+// Cuts a name with "…" so that it never reaches the hub (measured once per font and width)
+const fitCache = new Map();
+function fitWheelName(name, max) {
+  const key = `${ctx.font}|${Math.round(max)}|${name}`;
+  if (fitCache.has(key)) return fitCache.get(key);
+  let out = name;
+  const chars = [...name];
+  while (chars.length > 1 && ctx.measureText(out).width > max) {
+    chars.pop();
+    out = `${chars.join('')}…`;
+  }
+  if (fitCache.size > 2000) fitCache.clear();
+  fitCache.set(key, out);
+  return out;
 }
 
 function drawHub(cx, cy, radius) {
@@ -1229,16 +1273,17 @@ function drawColorSlices(cx, cy, radius, count, names) {
     const flip = Math.cos(wheelRot + angle) < 0;
     const edge = radius - 10;
     ctx.font = `${fontSize}px ${WHEEL_FONT}`;
+    const label = fitWheelName(names[i], radius * 0.9 - 10 - (state.subNames.has(names[i]) ? fontSize * 1.3 : 0));
     ctx.save();
     ctx.rotate(angle);
     if (flip) ctx.rotate(Math.PI);
     if (state.subNames.has(names[i])) {
-      drawSubText(names[i], flip ? -edge + subNameWidth(names[i], fontSize) : edge, 4, fontSize, i);
+      drawSubText(label, flip ? -edge + subNameWidth(label, fontSize) : edge, 4, fontSize, i);
     } else {
       const p = slicePaint(i, count);
       const light = hl ? Math.min(p.l + 14, 74) : p.l;
       if (flip) ctx.textAlign = 'left';
-      drawUserText(names[i], flip ? -edge : edge, 4, fontSize, lumaOf(p.h, p.s, light) > 0.4 ? '#14101c' : '#fff');
+      drawUserText(label, flip ? -edge : edge, 4, fontSize, lumaOf(p.h, p.s, light) > 0.4 ? '#14101c' : '#fff');
     }
     ctx.restore();
     ctx.textAlign = 'right';
@@ -1494,6 +1539,9 @@ function idleTick(now) {
 }
 if (!IS_OVERLAY || OVERLAY_TYPE === 'wheel') requestAnimationFrame(idleTick);
 
+// Winners of the current "winners" round (without the ones of the normal mode)
+const roundWinners = () => state.winnersLog.slice(state.winnersBase);
+
 // What the end of this spin means, so the right sound can be scheduled up front:
 // 'final' = a final winner is chosen, 'select' = someone is picked but the game goes on.
 // (Mirrors the decisions in onSpinComplete.)
@@ -1506,7 +1554,8 @@ function predictSpinEndKind(selection, settings) {
     return remaining.size <= settings.eliminationFinalWinnersCount ? 'final' : 'select';
   }
   if (settings.winnersSubMode === 'simultaneous') return 'final';
-  const won = state.winnersLog.length + (state.winnersLog.includes(names[0]) ? 0 : 1);
+  const round = roundWinners();
+  const won = round.length + (round.includes(names[0]) ? 0 : 1);
   return won >= settings.winnersCount || remaining.size === 0 ? 'final' : 'select';
 }
 
@@ -1569,6 +1618,11 @@ function onSpinComplete(selection, settings) {
 
   if (settings.mode === 'normal') {
     els.winnerText.textContent = t('winner', { name: names[0] });
+    els.modeStatus.textContent = '';
+    state.winnersLog.push(names[0]);
+    state.winnersBase = state.winnersLog.length; // these do not count for the winners mode
+    renderLogs();
+    saveState();
     return;
   }
 
@@ -1609,7 +1663,7 @@ function onSpinComplete(selection, settings) {
   if (settings.mode === 'winners') {
     if (settings.winnersSubMode === 'simultaneous') {
       uniqueRoundNames.forEach((name) => {
-        if (!state.winnersLog.includes(name)) state.winnersLog.push(name);
+        if (!roundWinners().includes(name)) state.winnersLog.push(name);
       });
       removeIndices(indices);
       renderParticipants();
@@ -1621,16 +1675,16 @@ function onSpinComplete(selection, settings) {
 
     const name = names[0];
     removeIndices(indices);
-    if (!state.winnersLog.includes(name)) state.winnersLog.push(name);
+    if (!roundWinners().includes(name)) state.winnersLog.push(name);
     renderParticipants();
     renderLogs();
     drawWheel();
-    els.modeStatus.textContent = `${state.winnersLog.length}/${settings.winnersCount}`;
+    els.modeStatus.textContent = `${roundWinners().length}/${settings.winnersCount}`;
 
     const remainingUniqueNames = new Set(state.participants).size;
-    const done = state.winnersLog.length >= settings.winnersCount || remainingUniqueNames === 0;
+    const done = roundWinners().length >= settings.winnersCount || remainingUniqueNames === 0;
     if (done) {
-      els.winnerText.textContent = t('finalWinnerTie', { names: state.winnersLog.join(', ') });
+      els.winnerText.textContent = t('finalWinnerTie', { names: roundWinners().join(', ') });
       return;
     }
 
@@ -1646,6 +1700,7 @@ function resetParticipants() {
   state.rotation = 0;
   state.eliminatedLog = [];
   state.winnersLog = [];
+  state.winnersBase = 0;
   state.subNames.clear();
   state.spinning = false;
   els.winnerText.textContent = '';
@@ -1730,7 +1785,6 @@ function getSubTierFromTags(tags) {
 // User commands: join, leave. Mod commands (off by default): add, kick, spin,
 // reset, open, close, mode, arrows, save, load. Each has a Spanish alias.
 const DEFAULT_CMD_PREFIX = '!htz';
-const SAVED_LISTS_KEY = 'htz_saved_lists';
 const normCmd = (str) => str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 const CMD_ALIASES = {
@@ -1783,6 +1837,8 @@ function setJoinAccepted(open) {
   els.joinStatusText.textContent = t(open ? 'joinOpen' : 'joinStopped');
 }
 
+let draws = null; // saved draws (draws.js), set at start
+
 let cmdStatusTimer = null;
 function setCmdStatus(message) {
   els.cmdStatusText.textContent = message;
@@ -1794,58 +1850,6 @@ function setControl(el, value) {
   el.value = value;
   el.dispatchEvent(new Event('input'));
   el.dispatchEvent(new Event('change'));
-}
-
-// Saved lists (participants + which names are subs), kept in this browser
-function loadSavedLists() {
-  try {
-    return JSON.parse(localStorage.getItem(SAVED_LISTS_KEY)) || {};
-  } catch (err) {
-    return {};
-  }
-}
-
-function storeSavedLists(lists) {
-  try {
-    localStorage.setItem(SAVED_LISTS_KEY, JSON.stringify(lists));
-  } catch (err) {
-    // Storage may be unavailable; ignore
-  }
-}
-
-function findSavedListKey(lists, name) {
-  const lower = name.toLowerCase();
-  return Object.keys(lists).find((k) => k.toLowerCase() === lower);
-}
-
-function renderSavedLists() {
-  if (!els.savedListsContainer) return;
-  const lists = loadSavedLists();
-  const names = Object.keys(lists);
-  els.savedListsContainer.innerHTML = '';
-  if (names.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'modal-note';
-    p.textContent = t('savedListsEmpty');
-    els.savedListsContainer.appendChild(p);
-    return;
-  }
-  names.forEach((name) => {
-    const row = document.createElement('div');
-    row.className = 'saved-list-row';
-    const label = document.createElement('span');
-    label.textContent = `${name} (${lists[name].participants.length})`;
-    const del = document.createElement('button');
-    del.textContent = t('deleteBtn');
-    del.addEventListener('click', () => {
-      const current = loadSavedLists();
-      delete current[name];
-      storeSavedLists(current);
-      renderSavedLists();
-    });
-    row.append(label, del);
-    els.savedListsContainer.appendChild(row);
-  });
 }
 
 function getCmdWhitelist() {
@@ -1897,10 +1901,11 @@ function handleLeave({ platform, displayName }) {
   removeAllByName(displayName);
 }
 
-function parseListName(args) {
-  const rest = [...args];
-  if (rest.length && ['list', 'lista'].includes(normCmd(rest[0]))) rest.shift();
-  return rest.join(' ').trim().slice(0, 40);
+// "sorteo" / "lista" before the name is optional, but a draw can also be called "Sorteo 1"
+function parseDrawName(args) {
+  const full = args.join(' ').trim();
+  const short = args.length && ['draw', 'sorteo', 'list', 'lista'].includes(normCmd(args[0])) ? args.slice(1).join(' ').trim() : full;
+  return { full, short };
 }
 
 // Returns a feedback message (shown in the header) or '' for none
@@ -1945,7 +1950,7 @@ function runModCommand({ name, args }) {
       spin();
       return t('cmdSpinning');
     case 'reset':
-      resetParticipants();
+      draws.empty();
       return t('cmdResetDone');
     case 'open':
       setJoinAccepted(true);
@@ -1977,33 +1982,15 @@ function runModCommand({ name, args }) {
       return t('cmdArrowsSet', { n });
     }
     case 'save': {
-      const listName = parseListName(args);
-      if (!listName) return t('cmdListNameMissing');
-      if (state.participants.length === 0) return t('cmdListEmpty');
-      const lists = loadSavedLists();
-      const existingKey = findSavedListKey(lists, listName);
-      if (existingKey) delete lists[existingKey];
-      lists[listName] = {
-        participants: [...state.participants],
-        subNames: [...state.subNames],
-        savedAt: Date.now(),
-      };
-      storeSavedLists(lists);
-      renderSavedLists();
-      return t('cmdListSaved', { name: listName, n: state.participants.length });
+      const { full, short } = parseDrawName(args);
+      if (!short) return t('cmdDrawNameMissing');
+      if (state.participants.length === 0) return t('cmdDrawEmpty');
+      return draws.saveByName(draws.has(full) ? full : short);
     }
     case 'load': {
-      const listName = parseListName(args);
-      if (!listName) return t('cmdListNameMissing');
-      const lists = loadSavedLists();
-      const key = findSavedListKey(lists, listName);
-      if (!key) return t('cmdListNotFound', { name: listName });
-      resetParticipants();
-      state.participants = [...lists[key].participants];
-      state.subNames = new Set(lists[key].subNames || []);
-      renderParticipants();
-      drawWheel();
-      return t('cmdListLoaded', { name: key, n: state.participants.length });
+      const { full, short } = parseDrawName(args);
+      if (!short) return t('cmdDrawNameMissing');
+      return draws.openByName(draws.has(full) ? full : short);
     }
     default:
       return '';
@@ -2335,7 +2322,7 @@ els.wheelBox.addEventListener('click', (e) => {
   if (e.target.closest('.eliminated-panel')) return;
   spin();
 });
-els.resetBtn.addEventListener('click', resetParticipants);
+
 
 els.manualAddBtn.addEventListener('click', () => {
   const name = els.manualNameInput.value.trim();
@@ -2368,6 +2355,12 @@ document.querySelectorAll('#appearanceModal .tab-btn').forEach((btn) => {
 });
 
 els.gearBtn.addEventListener('click', () => {
+  els.appearanceModal.classList.remove('hidden');
+});
+
+// The connection status under the title leads to its settings
+els.statusText.addEventListener('click', () => {
+  showSettingsTab('connections');
   els.appearanceModal.classList.remove('hidden');
 });
 
@@ -3034,6 +3027,7 @@ function saveState() {
       subNames: [...state.subNames],
       eliminatedLog: state.eliminatedLog,
       winnersLog: state.winnersLog,
+      winnersBase: state.winnersBase,
       spinDuration: els.spinDurationInput.value,
       spinStyle: els.spinStyleSelect.value,
       mode: els.modeSelect.value,
@@ -3089,6 +3083,7 @@ async function applySavedState() {
   state.subNames = new Set(Array.isArray(data.subNames) ? data.subNames : []);
   state.eliminatedLog = Array.isArray(data.eliminatedLog) ? data.eliminatedLog : [];
   state.winnersLog = Array.isArray(data.winnersLog) ? data.winnersLog : [];
+  state.winnersBase = Math.min(Number(data.winnersBase) || 0, state.winnersLog.length);
 
   if (data.spinDuration != null) els.spinDurationInput.value = data.spinDuration;
   if (data.spinStyle === 'wheel' || data.spinStyle === 'arrows') els.spinStyleSelect.value = data.spinStyle;
@@ -4612,7 +4607,6 @@ loadStrings().then(async () => {
     await refreshThemeSelect();
     await applySavedState();
     updateJoinHint();
-    renderSavedLists();
     loadSoundPack(state.soundPack);
     initLayoutBoxes();
     initTimer();
@@ -4621,7 +4615,7 @@ loadStrings().then(async () => {
   renderParticipants();
   renderLogs();
   updateSettingsVisibility();
-  if (!IS_OVERLAY) initDraws(); // draws.js
+  if (!IS_OVERLAY) draws = initDraws(); // draws.js
   drawWheel();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => drawWheel());
   if (IS_OVERLAY) startOverlayClient();
