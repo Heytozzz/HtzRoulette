@@ -352,6 +352,8 @@ function getSettings() {
 
 function pointerCountForCurrentSettings() {
   const s = getSettings();
+  // Only the places left by winners who did not answer are drawn again
+  if (extras && extras.respinCount && s.mode === 'winners') return Math.min(extras.respinCount, Math.max(1, state.participants.length));
   if (s.mode === 'elimination' && s.eliminationSubMode === 'multiple') {
     const maxRemovable = Math.max(1, state.participants.length - s.eliminationFinalWinnersCount);
     return Math.min(s.eliminationArrowCount, maxRemovable, Math.max(1, state.participants.length));
@@ -463,6 +465,32 @@ function syncRecentOrder() {
   state.recentOrder = order;
 }
 
+// Where each participant of this draw joined from (only the ones that came from a chat)
+function platformsInDraw() {
+  const out = {};
+  [...state.participants, ...state.eliminatedLog, ...state.winnersLog].forEach((n) => {
+    const p = state.participantPlatform.get(n.toLowerCase());
+    if (p) out[n.toLowerCase()] = p;
+  });
+  return out;
+}
+
+const PLATFORM_NAMES = { twitch: 'Twitch', kick: 'Kick', tiktok: 'TikTok' };
+const PLATFORM_ICONS = {
+  twitch: '<path d="M3 2h11v7l-3 3H8l-2 2v-2H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 5v3M10.5 5v3" stroke="currentColor" stroke-width="1.6"/>',
+  kick: '<path d="M3 2h4v4h2V4h2V2h3v4h-2v1.5h-2v1h2V10h2v4h-3v-2H9v-2H7v4H3z" fill="currentColor"/>',
+  tiktok: '<path d="M9 2v8.2a2.6 2.6 0 1 1-2.6-2.6M9 2c.3 2 1.8 3.4 4 3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+};
+function createPlatformIcon(name) {
+  const platform = state.participantPlatform.get(name.toLowerCase());
+  if (!PLATFORM_ICONS[platform]) return null;
+  const span = document.createElement('span');
+  span.className = `platform platform-${platform}`;
+  span.title = PLATFORM_NAMES[platform];
+  span.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" role="img" aria-label="${PLATFORM_NAMES[platform]}">${PLATFORM_ICONS[platform]}</svg>`;
+  return span;
+}
+
 function renderParticipants() {
   syncRecentOrder();
   const slots = document.getElementById('participantCount');
@@ -501,7 +529,13 @@ function renderParticipants() {
       const subBadge = createSubBadgeElement();
       if (subBadge) nameWrap.appendChild(subBadge);
     }
+    const platform = createPlatformIcon(name);
+    if (platform) nameWrap.appendChild(platform);
     nameWrap.appendChild(nameSpan);
+    if (extras && extras.isExcluded(name)) {
+      li.classList.add('excluded');
+      li.title = t('alreadyWon');
+    }
 
     if (count > 1) {
       const badge = document.createElement('span');
@@ -1561,6 +1595,7 @@ function predictSpinEndKind(selection, settings) {
 
 function spin() {
   if (state.spinning || state.participants.length === 0) return;
+  if (extras && !extras.beforeSpin()) return;
   state.spinning = true;
   els.winnerText.textContent = '';
 
@@ -1623,6 +1658,7 @@ function onSpinComplete(selection, settings) {
     state.winnersBase = state.winnersLog.length; // these do not count for the winners mode
     renderLogs();
     saveState();
+    extras.drawFinished([names[0]]);
     return;
   }
 
@@ -1651,6 +1687,7 @@ function onSpinComplete(selection, settings) {
       } else {
         els.winnerText.textContent = '';
       }
+      if (remainingUniqueNames.length) extras.drawFinished(remainingUniqueNames);
       return;
     }
 
@@ -1670,6 +1707,7 @@ function onSpinComplete(selection, settings) {
       renderLogs();
       drawWheel();
       els.winnerText.textContent = t('winnersLabel', { names: uniqueRoundNames.join(', ') });
+      extras.drawFinished(uniqueRoundNames);
       return;
     }
 
@@ -1685,6 +1723,7 @@ function onSpinComplete(selection, settings) {
     const done = roundWinners().length >= settings.winnersCount || remainingUniqueNames === 0;
     if (done) {
       els.winnerText.textContent = t('finalWinnerTie', { names: roundWinners().join(', ') });
+      extras.drawFinished(roundWinners());
       return;
     }
 
@@ -1837,6 +1876,7 @@ function setJoinAccepted(open) {
   els.joinStatusText.textContent = t(open ? 'joinOpen' : 'joinStopped');
 }
 
+let extras = null; // history, confirmation, search... (extras.js), set at start
 let draws = null; // saved draws (draws.js), set at start
 
 let cmdStatusTimer = null;
@@ -1888,7 +1928,7 @@ function parseChatCommand(text) {
 function handleJoin({ platform, displayName, subTier }) {
   if (!state.joinAccepted) return;
   if (els.subsOnlyCheckbox.checked && !(subTier > 0)) return;
-  if (hasParticipant(displayName)) return;
+  if (hasParticipant(displayName) || extras.isExcluded(displayName)) return;
   state.participantPlatform.set(displayName.toLowerCase(), platform);
   addParticipant(displayName, subTier);
 }
@@ -2008,6 +2048,8 @@ function handleChatMessage(rawText, who) {
     handleJoin(who);
     return;
   }
+
+  extras.chatMessage(who, text);
 
   const cmd = parseChatCommand(text);
   if (!cmd) return;
@@ -2685,11 +2727,14 @@ els.exportBtn.addEventListener('click', async () => {
   }
 });
 
-els.importBtn.addEventListener('click', () => {
-  const lines = els.importExportArea.value
+function readImportLines() {
+  return els.importExportArea.value
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
+}
+
+function replaceParticipants(lines) {
   state.participants = lines;
   const stillPresent = new Set(lines);
   [...state.subNames].forEach((name) => {
@@ -2697,7 +2742,7 @@ els.importBtn.addEventListener('click', () => {
   });
   renderParticipants();
   drawWheel();
-});
+}
 
 // --- Theme storage (IndexedDB: images live in this browser, not a server) ---
 const THEMES_DB_NAME = 'htzroulette-themes';
@@ -2902,7 +2947,7 @@ function scheduleTick(ctx, when) {
   osc.frequency.value = 900;
   gain.gain.setValueAtTime(0.12, when);
   gain.gain.exponentialRampToValueAtTime(0.001, when + 0.04);
-  osc.connect(gain).connect(ctx.destination);
+  osc.connect(gain).connect(audioOut(ctx));
   osc.start(when);
   osc.stop(when + 0.05);
 }
@@ -2915,7 +2960,7 @@ function scheduleLanding(ctx, when) {
   osc.frequency.exponentialRampToValueAtTime(140, when + 0.35);
   gain.gain.setValueAtTime(0.35, when);
   gain.gain.exponentialRampToValueAtTime(0.001, when + 0.45);
-  osc.connect(gain).connect(ctx.destination);
+  osc.connect(gain).connect(audioOut(ctx));
   osc.start(when);
   osc.stop(when + 0.45);
 }
@@ -2929,7 +2974,7 @@ function scheduleSound(ctx, kind, when, gainScale = 1) {
     const gain = ctx.createGain();
     src.buffer = sample.buffer;
     gain.gain.value = sample.gain * gainScale;
-    src.connect(gain).connect(ctx.destination);
+    src.connect(gain).connect(audioOut(ctx));
     src.start(when);
     return;
   }
@@ -3025,6 +3070,7 @@ function saveState() {
       participants: state.participants,
       recentOrder: state.recentOrder,
       subNames: [...state.subNames],
+      platforms: platformsInDraw(),
       eliminatedLog: state.eliminatedLog,
       winnersLog: state.winnersLog,
       winnersBase: state.winnersBase,
@@ -3081,6 +3127,7 @@ async function applySavedState() {
   state.participants = Array.isArray(data.participants) ? data.participants : [];
   state.recentOrder = Array.isArray(data.recentOrder) ? data.recentOrder.filter((n) => typeof n === 'string') : [];
   state.subNames = new Set(Array.isArray(data.subNames) ? data.subNames : []);
+  Object.entries(data.platforms || {}).forEach(([n, p]) => state.participantPlatform.set(n, p));
   state.eliminatedLog = Array.isArray(data.eliminatedLog) ? data.eliminatedLog : [];
   state.winnersLog = Array.isArray(data.winnersLog) ? data.winnersLog : [];
   state.winnersBase = Math.min(Number(data.winnersBase) || 0, state.winnersLog.length);
@@ -3659,7 +3706,7 @@ function scheduleAlarmBeep(ctx, when, freq) {
   gain.gain.setValueAtTime(0.0001, when);
   gain.gain.linearRampToValueAtTime(0.28, when + 0.01);
   gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.15);
-  osc.connect(gain).connect(ctx.destination);
+  osc.connect(gain).connect(audioOut(ctx));
   osc.start(when);
   osc.stop(when + 0.16);
 }
@@ -4615,7 +4662,10 @@ loadStrings().then(async () => {
   renderParticipants();
   renderLogs();
   updateSettingsVisibility();
-  if (!IS_OVERLAY) draws = initDraws(); // draws.js
+  if (!IS_OVERLAY) {
+    draws = initDraws(); // draws.js
+    extras = initExtras(); // extras.js
+  }
   drawWheel();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => drawWheel());
   if (IS_OVERLAY) startOverlayClient();

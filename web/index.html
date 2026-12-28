@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=39" />
+  <link rel="stylesheet" href="style.css?v=40" />
   <script src="analytics.js?v=1" defer></script>
 </head>
 <body>
@@ -22,6 +22,8 @@
           <a class="gear-btn kofi-btn" href="https://ko-fi.com/heytoz" target="_blank" rel="noopener noreferrer" title="Apoyar en Ko-fi" data-i18n-title="kofiTitle"><img src="kofi_symbol.png" alt="Ko-fi" width="25" height="20" /></a>
           <button id="imagesBtn" class="gear-btn" title="Imágenes" data-i18n-title="imagesBtnTitle" aria-haspopup="true" aria-expanded="false">🖼</button>
           <button id="timerBtn" class="gear-btn" title="Temporizador" data-i18n-title="timerBtnTitle">⏱</button>
+          <button id="muteBtn" class="gear-btn" type="button" aria-pressed="false">🔊</button>
+          <button id="presentBtn" class="gear-btn" type="button" title="Modo presentación (F)" data-i18n-title="presentTitle" aria-pressed="false">⛶</button>
           <button id="gearBtn" class="gear-btn" title="Configuración" data-i18n-title="settingsTitle">⚙</button>
         </div>
         <div class="join-hint"><span data-i18n="joinHintLabel">Para participar:</span> <strong id="joinHintCmd">!join</strong></div>
@@ -64,7 +66,8 @@
           </div>
           <p id="drawStatus" class="draws-status" role="status"></p>
         </div>
-        <h2><span data-i18n="participantsTitle">Participantes</span><small id="participantCount"></small></h2>
+        <h2><span data-i18n="participantsTitle">Participantes</span><small id="participantCount"></small><button id="searchBtn" class="mini-btn" type="button" title="Buscar participante (/)" data-i18n-title="searchTitle" aria-expanded="false" aria-controls="searchInput">🔍</button></h2>
+        <input id="searchInput" type="text" placeholder="Buscar participante" data-i18n-placeholder="searchPlaceholder" aria-label="Buscar participante" hidden />
         <ul id="participantList"></ul>
         <div class="add-participant">
           <div class="add-row">
@@ -92,6 +95,7 @@
       <div id="messagesBox" class="messages-box">
         <div id="winnerText" data-idle="Haz clic en la ruleta para girar" data-i18n-idle="spinHint"></div>
         <div id="modeStatus"></div>
+        <div id="confirmBox" class="confirm-box" role="status" hidden><span id="confirmText"></span><button id="confirmYes" type="button" data-i18n="confirmYes">Confirmar</button><button id="confirmNext" class="primary" type="button" data-i18n="confirmAgain">Girar de nuevo</button></div>
         <label id="autoSwitch" class="sw auto-sw hidden">
           <input id="autoModeCheckbox" type="checkbox" />
           <span class="knob"></span>
@@ -106,7 +110,7 @@
           <ul id="eliminatedLogList" data-empty="Aún nada" data-i18n-empty="emptyLog"></ul>
         </div>
       <section class="logs-box">
-        <h3 data-i18n="winnersLog">Ganadores</h3>
+        <h3><span data-i18n="winnersLog">Ganadores</span><button id="historyBtn" class="mini-btn text" type="button" data-i18n="historyBtn">Historial</button></h3>
         <ul id="winnersLogList" data-empty="Aún nada" data-i18n-empty="emptyLog"></ul>
       </section>
     </div></div>
@@ -173,7 +177,9 @@
           </div>
 
           <div class="grp">
-            <h3 data-i18n="groupSubs">Subs</h3>
+            <h3 data-i18n="groupRules">Reglas</h3>
+            <label class="sw"><input id="excludeWinners" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="excludeWinners">Excluir a quien ya ganó</span></label>
+            <div class="confirm-rule"><label class="sw"><input id="confirmWinner" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="confirmWinner">Confirmar en el chat</span></label><input id="confirmSeconds" type="number" min="5" max="600" value="60" aria-label="Segundos para confirmar" title="Segundos para confirmar" data-i18n-title="confirmSecondsTitle" /><span class="unit">s</span></div>
             <div class="mode-options">
               <label class="sw"><input id="subBonusCheckbox" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="subBonusLabel">Activar bonificación de sub</span></label>
               <div id="subBonusRow" class="hidden">
@@ -200,6 +206,7 @@
             <button id="exportBtn" data-i18n="exportBtn">Exportar</button>
             <button id="importBtn" data-i18n="importBtn">Importar</button>
           </div>
+          <div id="importChoice" class="import-choice" hidden><button id="importAdd" class="primary" type="button" data-i18n="importAdd">Sumar a la lista</button><button id="importReplace" type="button" data-i18n="importReplace">Reemplazar</button></div>
           <textarea id="importExportArea" rows="4" data-i18n-placeholder="importExportPlaceholder" placeholder="Un nombre por línea"></textarea>
         </div>
       </section>
@@ -310,11 +317,8 @@
       <div class="tab-bar" role="tablist">
         <button class="tab-btn active" data-tab="connections" role="tab"><span class="i">🔌</span><span data-i18n="tabConnections">Conexiones</span></button>
         <button class="tab-btn" data-tab="appearance" role="tab"><span class="i">🎨</span><span data-i18n="appearanceTitle">Aspecto</span></button>
-        <button class="tab-btn" data-tab="text" role="tab"><span class="i">🔤</span><span data-i18n="tabText">Texto</span></button>
+        <button class="tab-btn" data-tab="windows" role="tab"><span class="i">🗔</span><span data-i18n="tabWindows">Ventanas</span></button>
         <button class="tab-btn" data-tab="sound" role="tab"><span class="i">🔊</span><span data-i18n="tabSound">Sonido</span></button>
-        <button class="tab-btn" data-tab="timer" role="tab"><span class="i">⏱</span><span data-i18n="tabTimer">Temporizador</span></button>
-        <button class="tab-btn" data-tab="images" role="tab"><span class="i">🖼</span><span data-i18n="tabImages">Imágenes</span></button>
-        <button class="tab-btn" data-tab="themes" role="tab"><span class="i">🎭</span><span data-i18n="themesSubcategory">Temas</span></button>
         <button class="tab-btn" data-tab="commands" role="tab"><span class="i">💬</span><span data-i18n="tabCommands">Comandos</span></button>
         <button class="tab-btn" data-tab="overlays" role="tab"><span class="i">📺</span><span data-i18n="tabOverlays">Overlays</span></button>
         <button class="tab-btn" data-tab="backup" role="tab"><span class="i">💾</span><span data-i18n="tabBackup">Respaldo</span></button>
@@ -340,6 +344,8 @@
       </section>
       </div>
       <div class="settings-tab hidden" data-tab="appearance" role="tabpanel">
+      <div class="part-nav"><button type="button" data-goto="partWheel" data-i18n="partWheel">Ruleta y colores</button><button type="button" data-goto="partThemes" data-i18n="partThemes">Temas</button><button type="button" data-goto="partText" data-i18n="partText">Texto</button></div>
+      <div id="partWheel" class="settings-part"><h2 data-i18n="partWheel">Ruleta y colores</h2>
       <section class="card">
                 <div class="row"><span data-i18n="wheelScaleLabel">Escala de la ruleta</span><div class="c"><input id="wheelScaleSlider" type="range" min="50" max="150" step="5" value="100" /><span class="val" data-for="wheelScaleSlider">100%</span></div></div>
         <div class="row"><span data-i18n="wheelFontSizeLabel">Tamaño de letra de la ruleta</span><div class="c"><input id="wheelFontSizeSlider" type="range" min="50" max="200" step="5" value="100" /><span class="val" data-for="wheelFontSizeSlider">100%</span></div></div>
@@ -362,7 +368,29 @@
         <div class="row wide"><div class="c"><div class="strip" id="paletteStrip"></div></div></div>
       </section>
       </div>
-      <div class="settings-tab hidden" data-tab="text" role="tabpanel">
+      <div id="partThemes" class="settings-part"><h2 data-i18n="partThemes">Temas</h2>
+      <section class="card">
+        <h3 data-i18n="themesSubcategory">Temas</h3>
+        <div class="row"><span data-i18n="themeLabel">Carpeta de tema</span><div class="c"><select id="themeSelect"><option value="" data-i18n="themeNone">Ninguno (colores)</option></select></div></div>
+        <div class="row"><span data-i18n="rouletteImageModeLabel">Modo de imagen de la ruleta</span><div class="c"><select id="rouletteImageModeSelect"><option value="colors" data-i18n="rouletteModeColors">Colores</option><option value="per-player" data-i18n="rouletteModePerPlayer">Imagen por jugador</option><option value="full-wheel" data-i18n="rouletteModeFullWheel">Imagen completa</option><option value="profile-photos" data-i18n="rouletteModeProfilePhotos">Fotos de perfil</option></select></div></div>
+        <div class="row wide"><div class="c"><button id="deleteThemeBtn" class="hidden" data-i18n="deleteThemeBtn">Eliminar tema</button></div></div>
+      </section>
+      <section class="card">
+        <h3 data-i18n="profilePhotoSubcategory">Fotos de perfil (API de Twitch)</h3>
+        <div class="row"><span data-i18n="twitchClientIdLabel">Client ID de Twitch</span><div class="c"><input id="twitchClientId" type="text" /></div></div>
+        <div class="row"><span data-i18n="twitchClientSecretLabel">Client Secret de Twitch</span><div class="c"><input id="twitchClientSecret" type="password" /></div></div>
+        <p class="modal-note" data-i18n="twitchCredsNote">Nota</p>
+      </section>
+      <section class="card">
+        <h3 data-i18n="newThemeTitle">Crear tema nuevo</h3>
+        <div class="row"><span data-i18n="newThemeNameLabel">Nombre del tema</span><div class="c"><input id="newThemeName" type="text" data-i18n-placeholder="newThemeNamePlaceholder" placeholder="Nombre del tema" /></div></div>
+        <div class="row"><span data-i18n="newThemeBgLabel">Imágenes de fondo</span><div class="c"><input id="newThemeBgFiles" type="file" accept="image/*" multiple /></div></div>
+        <div class="row"><span data-i18n="newThemeRouletteLabel">Imágenes de ruleta</span><div class="c"><input id="newThemeRouletteFiles" type="file" accept="image/*" multiple /></div></div>
+        <div class="row wide"><div class="c"><button id="saveThemeBtn" data-i18n="saveThemeBtn">Guardar tema</button></div></div>
+        <p class="modal-note" data-i18n="themeSavedNote">Nota</p>
+      </section>
+      </div>
+      <div id="partText" class="settings-part"><h2 data-i18n="partText">Texto</h2>
       <section class="card">
         <h3 data-i18n="subsSection">Subs</h3>
         <p class="note" data-i18n="subColorsTitle">Colores del texto en la ruleta</p>
@@ -389,18 +417,10 @@
         <div class="row"><span data-i18n="userShadowColorLabel">Color de la sombra</span><div class="c"><input id="userShadowColor" type="color" value="#000000" /></div></div>
       </section>
       </div>
-      <div class="settings-tab hidden" data-tab="sound" role="tabpanel">
-      <section class="card">
-        <h3 data-i18n="soundPackLabel">Pack de sonidos</h3>
-        <div class="row"><span data-i18n="soundPackRow">Pack</span><div class="c"><select id="soundPackSelect"><option value="original" data-i18n="soundPackOriginal">Original</option><option value="minecraft" data-i18n="soundPackMinecraft">Minecraft</option></select></div></div>
-        <p class="modal-note" data-i18n="soundPackNote">Nota</p>
-      </section>
-      <section class="card">
-        <h3 data-i18n="soundPreviewTitle">Probar sonidos</h3>
-        <div class="row wide"><div class="c"><button id="soundPreviewTick" data-i18n="soundPreviewTick">Giro</button><button id="soundPreviewSelect" data-i18n="soundPreviewSelect">Selección</button><button id="soundPreviewFinal" data-i18n="soundPreviewFinal">Ganador final</button></div></div>
-      </section>
       </div>
-      <div class="settings-tab hidden" data-tab="timer" role="tabpanel">
+      <div class="settings-tab hidden" data-tab="windows" role="tabpanel">
+      <div class="part-nav"><button type="button" data-goto="partTimer" data-i18n="partTimer">Temporizador</button><button type="button" data-goto="partImages" data-i18n="partImages">Imágenes</button></div>
+      <div id="partTimer" class="settings-part"><h2 data-i18n="partTimer">Temporizador</h2>
       <section class="card">
         <h3 data-i18n="cardWindow">Ventana</h3>
         <label class="row"><span data-i18n="timerShowLabel">Mostrar el temporizador</span><div class="c"><span class="tsw"><input id="timerShowCheckbox" type="checkbox" /><span class="k"></span></span></div></label>
@@ -413,7 +433,7 @@
         <p class="modal-note" data-i18n="timerActionsNote">Nota</p>
       </section>
       </div>
-      <div class="settings-tab hidden" data-tab="images" role="tabpanel">
+      <div id="partImages" class="settings-part"><h2 data-i18n="partImages">Imágenes</h2>
       <section class="card">
         <h3 data-i18n="cardWindow">Ventana</h3>
         <label class="row"><span data-i18n="imagesShowLabel">Mostrar la ventana de imágenes</span><div class="c"><span class="tsw"><input id="imagesShowCheckbox" type="checkbox" /><span class="k"></span></span></div></label>
@@ -438,26 +458,21 @@
         <p class="modal-note" data-i18n="imagePresetsNote">Nota</p>
       </section>
       </div>
-      <div class="settings-tab hidden" data-tab="themes" role="tabpanel">
+      </div>
+      <div class="settings-tab hidden" data-tab="sound" role="tabpanel">
       <section class="card">
-        <h3 data-i18n="themesSubcategory">Temas</h3>
-        <div class="row"><span data-i18n="themeLabel">Carpeta de tema</span><div class="c"><select id="themeSelect"><option value="" data-i18n="themeNone">Ninguno (colores)</option></select></div></div>
-        <div class="row"><span data-i18n="rouletteImageModeLabel">Modo de imagen de la ruleta</span><div class="c"><select id="rouletteImageModeSelect"><option value="colors" data-i18n="rouletteModeColors">Colores</option><option value="per-player" data-i18n="rouletteModePerPlayer">Imagen por jugador</option><option value="full-wheel" data-i18n="rouletteModeFullWheel">Imagen completa</option><option value="profile-photos" data-i18n="rouletteModeProfilePhotos">Fotos de perfil</option></select></div></div>
-        <div class="row wide"><div class="c"><button id="deleteThemeBtn" class="hidden" data-i18n="deleteThemeBtn">Eliminar tema</button></div></div>
+        <h3 data-i18n="volumeTitle">Volumen</h3>
+        <div class="row"><span data-i18n="volumeLabel">Volumen general</span><div class="c"><input id="volumeSlider" type="range" min="0" max="100" step="5" value="100" /><span id="volumeVal" class="val">100%</span></div></div>
+        <label class="row"><span data-i18n="muteAll">Silenciar todo</span><div class="c"><span class="tsw"><input id="muteCheckbox" type="checkbox" /><span class="k"></span></span></div></label>
       </section>
       <section class="card">
-        <h3 data-i18n="profilePhotoSubcategory">Fotos de perfil (API de Twitch)</h3>
-        <div class="row"><span data-i18n="twitchClientIdLabel">Client ID de Twitch</span><div class="c"><input id="twitchClientId" type="text" /></div></div>
-        <div class="row"><span data-i18n="twitchClientSecretLabel">Client Secret de Twitch</span><div class="c"><input id="twitchClientSecret" type="password" /></div></div>
-        <p class="modal-note" data-i18n="twitchCredsNote">Nota</p>
+        <h3 data-i18n="soundPackLabel">Pack de sonidos</h3>
+        <div class="row"><span data-i18n="soundPackRow">Pack</span><div class="c"><select id="soundPackSelect"><option value="original" data-i18n="soundPackOriginal">Original</option><option value="minecraft" data-i18n="soundPackMinecraft">Minecraft</option></select></div></div>
+        <p class="modal-note" data-i18n="soundPackNote">Nota</p>
       </section>
       <section class="card">
-        <h3 data-i18n="newThemeTitle">Crear tema nuevo</h3>
-        <div class="row"><span data-i18n="newThemeNameLabel">Nombre del tema</span><div class="c"><input id="newThemeName" type="text" data-i18n-placeholder="newThemeNamePlaceholder" placeholder="Nombre del tema" /></div></div>
-        <div class="row"><span data-i18n="newThemeBgLabel">Imágenes de fondo</span><div class="c"><input id="newThemeBgFiles" type="file" accept="image/*" multiple /></div></div>
-        <div class="row"><span data-i18n="newThemeRouletteLabel">Imágenes de ruleta</span><div class="c"><input id="newThemeRouletteFiles" type="file" accept="image/*" multiple /></div></div>
-        <div class="row wide"><div class="c"><button id="saveThemeBtn" data-i18n="saveThemeBtn">Guardar tema</button></div></div>
-        <p class="modal-note" data-i18n="themeSavedNote">Nota</p>
+        <h3 data-i18n="soundPreviewTitle">Probar sonidos</h3>
+        <div class="row wide"><div class="c"><button id="soundPreviewTick" data-i18n="soundPreviewTick">Giro</button><button id="soundPreviewSelect" data-i18n="soundPreviewSelect">Selección</button><button id="soundPreviewFinal" data-i18n="soundPreviewFinal">Ganador final</button></div></div>
       </section>
       </div>
       <div class="settings-tab hidden" data-tab="commands" role="tabpanel">
@@ -468,6 +483,10 @@
         <label class="row"><span data-i18n="modCmdAllowModsLabel">Permitir a los moderadores</span><div class="c"><span class="tsw"><input id="modCmdAllowMods" type="checkbox" checked /><span class="k"></span></span></div></label>
         <div class="row wide"><span data-i18n="modCmdWhitelistLabel">Whitelist (usuarios autorizados)</span><div class="c"><textarea id="modCmdWhitelist" rows="3" data-i18n-placeholder="modCmdWhitelistPlaceholder" placeholder="Un usuario por línea"></textarea></div></div>
         <p class="modal-note" data-i18n="cmdHelpNote">Nota</p>
+      </section>
+      <section class="card">
+        <h3 data-i18n="shortcutsTitle">Atajos de teclado</h3>
+        <dl class="keys"><dt data-i18n="keySpace">Espacio</dt><dd data-i18n="shortcutSpin">Girar</dd><dt>B</dt><dd data-i18n="shortcutShuffle">Barajar</dd><dt>Ctrl + Z</dt><dd data-i18n="shortcutUndo">Deshacer</dd><dt>/</dt><dd data-i18n="shortcutSearch">Buscar participante</dd><dt>M</dt><dd data-i18n="shortcutMute">Silenciar</dd><dt>F</dt><dd data-i18n="shortcutPresent">Modo presentación</dd></dl>
       </section>
       <section class="card">
         <h3 data-i18n="cmdDrawsTitle">Sorteos desde el chat</h3>
@@ -517,9 +536,20 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <div id="historyModal" class="modal-overlay hidden">
+    <div class="modal-box history-box" role="dialog" aria-label="Historial de resultados">
+      <div class="modal-header"><h2 data-i18n="historyTitle">Historial de resultados</h2><button id="historyClose" class="close-btn x" type="button" title="Cerrar">✕</button></div>
+      <div class="history-body">
+        <ul id="historyList"></ul>
+        <div class="history-actions"><button id="historyCopy" class="primary" type="button" data-i18n="historyCopy">Copiar todo</button><button id="historyClear" type="button" data-i18n="historyClear">Borrar historial</button><span id="historyStatus" role="status"></span></div>
+      </div>
+    </div>
+  </div>
+  <button id="presentExit" class="present-exit" type="button" data-i18n="presentExit">Salir de la presentación (Esc)</button>
   <div id="undoToast" class="undo-toast" role="status" hidden><span id="undoText"></span><button id="undoBtn" class="primary" type="button" data-i18n="undo">Deshacer</button></div>
-  <script src="app.js?v=43"></script>
-  <script src="draws.js?v=2"></script>
-  <script src="backup.js?v=2"></script>
+  <script src="app.js?v=44"></script>
+  <script src="extras.js?v=1"></script>
+  <script src="draws.js?v=3"></script>
+  <script src="backup.js?v=3"></script>
 </body>
 </html>
