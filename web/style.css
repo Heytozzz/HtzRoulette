@@ -413,11 +413,11 @@ main {
   text-shadow: 0 0 3px #000;
 }
 
-#wheelCanvas {
+:is(#wheelCanvas, #mwCanvas) {
   display: block;
 }
 
-#winnerText {
+:is(#winnerText, #mwWinnerText) {
   font-size: 20px;
   font-weight: bold;
   color: #ffcc00;
@@ -429,7 +429,7 @@ main {
   border-radius: 6px;
 }
 
-#modeStatus {
+:is(#modeStatus, #mwModeStatus) {
   font-size: 13px;
   font-weight: 600;
   color: #f0f0f0;
@@ -584,7 +584,7 @@ body.overlay-eliminated #overlayRoot { align-items: flex-start; }
   text-shadow: none;
 }
 #overlayRoot .actions { display: none; }
-#overlayRoot #modeStatus { color: #fff; text-shadow: 0 0 4px #000; margin-top: 6px; }
+#overlayRoot :is(#modeStatus, #mwModeStatus) { color: #fff; text-shadow: 0 0 4px #000; margin-top: 6px; }
 .overlay-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .overlay-row input { flex: 1; min-width: 0; }
 
@@ -1379,7 +1379,7 @@ main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; gap: 18
 
 /* wheel + messages */
 .wheel-section { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-#winnerText {
+:is(#winnerText, #mwWinnerText) {
   font: 800 clamp(22px, 3.4vw, 32px)/1.1 var(--display);
   letter-spacing: -0.02em;
   color: var(--text);
@@ -1391,8 +1391,8 @@ main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; gap: 18
   border: 1px solid var(--accent);
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
 }
-#winnerText:empty { background: transparent; border-color: transparent; }
-#modeStatus { background: transparent; text-shadow: none; color: var(--muted); font-weight: 500; }
+:is(#winnerText, #mwWinnerText):empty { background: transparent; border-color: transparent; }
+:is(#modeStatus, #mwModeStatus) { background: transparent; text-shadow: none; color: var(--muted); font-weight: 500; }
 
 /* options row: aligned label/control rows in titled groups */
 .opts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 20px 28px; }
@@ -1423,7 +1423,7 @@ main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; gap: 18
   .options-row { grid-template-columns: 1fr; }
   header { margin: 12px 12px 0; padding: 14px; }
   .wheel-box { max-width: 100%; }
-  #wheelCanvas { max-width: 100%; height: auto; }
+  :is(#wheelCanvas, #mwCanvas) { max-width: 100%; height: auto; }
   .join-hint { font-size: 24px; }
 }
 
@@ -1477,7 +1477,7 @@ body:not(.custom-layout) .participants-controls, body:not(.custom-layout) .wheel
 }
 .wheel-box { cursor: pointer; }
 .eliminated-panel ul:empty::before, .logs-box ul:empty::before { content: attr(data-empty); color: var(--muted); font-size: 13px; }
-#winnerText:empty::before { content: attr(data-idle); font: 500 15px var(--body); color: var(--muted); text-shadow: none; letter-spacing: 0; }
+:is(#winnerText, #mwWinnerText):empty::before { content: attr(data-idle); font: 500 15px var(--body); color: var(--muted); text-shadow: none; letter-spacing: 0; }
 
 .seg { display: flex; background: var(--chip); border-radius: 14px; padding: 3px; gap: 3px; grid-column: 1 / -1; }
 .seg button { flex: 1; border: 0; background: transparent; border-radius: 11px; padding: 7px 8px; }
@@ -1521,10 +1521,10 @@ h1 { font-size: 24px; }
 .left-column, .right-column { min-height: 0; }
 .wheel-section { min-height: 0; padding: 16px 16px 14px; gap: 8px; }
 body:not(.custom-layout) .wheel-stage { flex: 1 1 0; min-height: 300px; width: 100%; container-type: size; display: grid; place-items: center; }
-body:not(.custom-layout) main #wheelCanvas { width: min(100cqw, 100cqh, var(--wheel-size, 9999px)); height: min(100cqw, 100cqh, var(--wheel-size, 9999px)); }
+body:not(.custom-layout) main :is(#wheelCanvas, #mwCanvas) { width: min(100cqw, 100cqh, var(--wheel-size, 9999px)); height: min(100cqw, 100cqh, var(--wheel-size, 9999px)); }
 .messages-box { flex: none; gap: 4px; }
-#winnerText { min-height: 44px; font-size: clamp(20px, 2.6vw, 28px); padding: 4px 22px; }
-#modeStatus { min-height: 0; padding: 0; font-size: 12px; }
+:is(#winnerText, #mwWinnerText) { min-height: 44px; font-size: clamp(20px, 2.6vw, 28px); padding: 4px 22px; }
+:is(#modeStatus, #mwModeStatus) { min-height: 0; padding: 0; font-size: 12px; }
 
 .options-row { padding: 12px 20px; gap: 12px 24px; }
 .opts-grid { gap: 12px 24px; }
@@ -1777,7 +1777,7 @@ body.custom-layout .wheel-section { padding-bottom: 0; }
 .grp > .sw input, .grp .sw input { width: 0; padding: 0; }
 .grp .mode-options > .sw { grid-column: 1 / -1; justify-self: start; }
 .sw { font-size: 13px; }
-#modeStatus { min-height: 18px; }
+:is(#modeStatus, #mwModeStatus) { min-height: 18px; }
 @media (min-width: 901px) { body:not(.custom-layout) .participants-controls #importExportArea { flex: 1; min-height: 70px; } }
 @media (min-width: 1101px) { .options-row { min-height: 214px; } }
 .undo-toast { position: fixed; z-index: 1200; left: 50%; top: 22px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 9px 10px 9px 18px; border-radius: 18px; background: #1c1828; border: 1px solid var(--accent); box-shadow: 0 18px 40px -12px #000; font-size: 14px; }
@@ -1834,7 +1834,7 @@ body.presenting .present-exit { display: block; }
 body.presenting .left-column, body.presenting .options-row, body.presenting .conn, body.presenting .icons, body.presenting .title-wrap { display: none; }
 body.presenting header { display: flex; justify-content: center; background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding-block: 4px 0; }
 body.presenting main { grid-template-columns: minmax(0, 1fr) 260px; }
-body.presenting #winnerText { font-size: clamp(28px, 4vw, 44px); }
+body.presenting :is(#winnerText, #mwWinnerText) { font-size: clamp(28px, 4vw, 44px); }
 @media (max-width: 900px) {
   body.presenting main { grid-template-columns: 1fr; }
   .confirm-box { position: static; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
@@ -1843,3 +1843,74 @@ body.presenting #winnerText { font-size: clamp(28px, 4vw, 44px); }
 .messages-box:has(.confirm-box:not([hidden])) .auto-sw { display: none; }
 body .participants-controls .import-export:has(.import-choice:not([hidden])) #importExportArea { min-height: 32px; height: 32px; flex: none; }
 body.custom-layout .confirm-box { position: static; flex-wrap: wrap; }
+
+/* ==========================================================================
+   Two wheels: list | chat wheel | manual wheel | list, with the logs of each
+   wheel under its list. .manual-zone only groups the second wheel's boxes.
+   ========================================================================== */
+.manual-zone, .wheel-title { display: none; }
+body.dual .manual-zone { display: contents; }
+body.dual .wheel-title { display: block; margin: 0; font: 800 18px/1.2 var(--display); }
+body.dual .left-column .add-participant { display: none; } /* names by hand go to the manual wheel */
+.manual-list { position: relative; min-height: 0; }
+.manual-actions button { flex: 1; padding: 6px 4px; font-size: 13px; white-space: nowrap; }
+
+body.dual:not(.custom-layout) main {
+  max-width: 1840px;
+  grid-template-columns: 270px minmax(0, 1fr) minmax(0, 1fr) 270px;
+  grid-template-rows: minmax(0, 1fr) 170px auto;
+  grid-template-areas: "list wheel mwheel mlist" "logs wheel mwheel mlogs" "opts opts opts opts";
+}
+body.dual:not(.custom-layout) header { width: min(100% - 40px, 1800px); }
+body.dual .left-column { grid-area: list; }
+body.dual .wheel-section { grid-area: wheel; }
+body.dual .right-column { grid-area: logs; }
+body.dual .options-row { grid-area: opts; }
+body.dual .manual-zone .wheel-section { grid-area: mwheel; }
+body.dual .manual-list { grid-area: mlist; }
+body.dual .manual-logs { grid-area: mlogs; }
+body.dual:not(.custom-layout) .right-column .fill-wrap { padding: 14px 18px; gap: 10px; }
+/* The logs are short here: an empty one gives its place to the other */
+body.dual:not(.custom-layout) .eliminated-panel:has(ul:empty) { display: none; }
+body.dual:not(.custom-layout) .eliminated-panel:not(:has(ul:empty)) + .logs-box:has(ul:empty) { flex: none; }
+body.dual:not(.custom-layout) .eliminated-panel:not(:has(ul:empty)) + .logs-box ul:empty { display: none; }
+body.dual .logs-box h3, body.dual .eliminated-panel h3 { margin-bottom: 6px; }
+
+body.dual.presenting:not(.custom-layout) main { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "wheel mwheel"; }
+body.dual.presenting .right-column, body.dual.presenting .manual-list { display: none; }
+
+@media (max-width: 1240px) {
+  body.dual:not(.custom-layout) main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas: "wheel mwheel" "list mlist" "logs mlogs" "opts opts";
+  }
+  body.dual:not(.custom-layout) .fill-wrap { position: static; height: 100%; box-sizing: border-box; }
+  body.dual:not(.custom-layout) .participants ul { max-height: 320px; }
+  body.dual:not(.custom-layout) .right-column ul { max-height: 160px; }
+  body.dual:not(.custom-layout) .wheel-stage { flex: none; height: min(46vw, 520px); min-height: 0; }
+}
+@media (max-width: 700px) {
+  body.dual:not(.custom-layout) main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "wheel" "list" "logs" "mwheel" "mlist" "mlogs" "opts";
+  }
+  body.dual.presenting:not(.custom-layout) main { grid-template: auto auto / minmax(0, 1fr); grid-template-areas: "wheel" "mwheel"; }
+  body.dual:not(.custom-layout) .wheel-stage { height: min(100vw, 520px); }
+}
+
+/* Free layout: the second wheel is not a movable box, it goes below all of them */
+body.dual.custom-layout .manual-zone {
+  display: grid; grid-template-columns: 300px minmax(0, 1fr) 260px; gap: 18px; align-items: start;
+  position: absolute; top: var(--boxes-height, 0); left: 20px; right: 20px; padding-bottom: 20px;
+}
+body.dual.custom-layout .manual-zone > * { grid-area: auto; }
+body.dual.custom-layout .manual-list { order: -1; }
+body.dual.custom-layout .manual-logs { display: grid; gap: 18px; }
+body.dual.custom-layout .manual-zone .wheel-section { display: flex; padding-bottom: 16px; }
+body.dual.custom-layout .manual-zone .wheel-stage { display: block; }
+body.dual.custom-layout .manual-zone #mwCanvas { max-width: 100%; height: auto; }
+body.dual.custom-layout .left-column + .wheel-section .wheel-title { display: none; }
+@media (max-width: 1240px) {
+  body.dual:not(.custom-layout) .right-column :is(.eliminated-panel, .logs-box, ul) { flex: none; }
+}

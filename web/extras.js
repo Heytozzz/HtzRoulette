@@ -65,7 +65,7 @@ function initExtras() {
     rules.seconds = Math.min(600, Math.max(5, Number($('confirmSeconds').value) || 60));
     $('confirmSeconds').value = rules.seconds;
     write(RULES_KEY, rules);
-    renderParticipants();
+    renderAllParticipants();
   }));
 
   // --- History: { id, at, draw, mode, winners } ---
@@ -80,7 +80,7 @@ function initExtras() {
     pastWinners = new Set(history.flatMap((h) => h.winners.map((n) => n.toLowerCase())));
     write(HISTORY_KEY, { items: history });
     renderHistory();
-    renderParticipants();
+    renderAllParticipants();
   }
   const MODE_KEYS = { normal: 'modeNormal', elimination: 'modeElimination', winners: 'modeWinnersShort' };
   const when = (at) => new Date(at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -130,9 +130,10 @@ function initExtras() {
 
   // Runs before each spin; false cancels it
   api.beforeSpin = () => {
-    closeConfirm();
+    const isMain = activeWheel === mainWheel; // only the chat wheel waits for a confirmation
+    if (isMain) closeConfirm();
     const midGame = els.modeSelect.value === 'elimination' && state.eliminatedLog.length > 0;
-    if (!rules.exclude || midGame || api.respinCount) return true;
+    if (!rules.exclude || midGame || (isMain && api.respinCount)) return true;
     const allowed = state.participants.filter((n) => !api.isExcluded(n));
     if (allowed.length === state.participants.length) return true;
     const unique = new Set(allowed).size;
@@ -168,10 +169,12 @@ function initExtras() {
   }
 
   api.drawFinished = (winners) => {
-    api.respinCount = 0;
-    const entry = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), draw: draws.activeName(), mode: els.modeSelect.value, winners: [...winners] };
+    const isMain = activeWheel === mainWheel;
+    if (isMain) api.respinCount = 0;
+    const entry = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), draw: isMain ? draws.activeName() : t('manualWheelTitle'), mode: els.modeSelect.value, winners: [...winners] };
     history.push(entry);
     historyChanged();
+    if (!isMain) return;
     closeConfirm();
     if (!rules.confirm) return;
     waiting = { names: [...winners], confirmed: [], deadline: Date.now() + rules.seconds * 1000, entry, timer: 0 };
@@ -315,7 +318,7 @@ function initExtras() {
     }
     if (key === ' ' && target.closest('button, a, input, [tabindex]')) return;
     const actions = {
-      ' ': spin,
+      ' ': () => (e.shiftKey ? onWheel(manualWheel, spin) : spin()),
       b: () => { if (!state.animating) shuffleParticipants(); },
       m: () => $('muteBtn').click(),
       f: () => present(!document.body.classList.contains('presenting')),
