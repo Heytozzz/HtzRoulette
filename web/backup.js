@@ -13,11 +13,12 @@
   const CODE_PREFIX_PLAIN = 'HTZ0:';
 
   // localStorage keys that hold JSON objects (only these are exported/imported)
-  const JSON_KEYS = ['htz_saved_state', 'htz_layout', 'htz_timer', 'htz_images', 'htz_saved_lists', 'htz_draws', 'htz_history', 'htz_rules', 'htz_volume'];
+  const JSON_KEYS = ['htz_saved_state', 'htz_layout', 'htz_timer', 'htz_images', 'htz_saved_lists', 'htz_draws', 'htz_history', 'htz_rules', 'htz_volume', 'htz_manual_wheel'];
   const STATE_KEY = 'htz_saved_state';
   const LISTS_KEY = 'htz_saved_lists';
   const SAVED_DRAWS_KEY = 'htz_draws';
   const HISTORY_KEY = 'htz_history';
+  const MANUAL_WHEEL_KEY = 'htz_manual_wheel';
   const CHANNEL_KEY = 'htz_channel';
   const CLIENT_ID_KEY = 'htz_twitch_client_id';
   const CLIENT_SECRET_KEY = 'htz_twitch_client_secret';
@@ -108,6 +109,7 @@
       delete storage[LISTS_KEY];
       delete storage[SAVED_DRAWS_KEY];
       delete storage[HISTORY_KEY];
+      delete storage[MANUAL_WHEEL_KEY];
     }
 
     const backup = {

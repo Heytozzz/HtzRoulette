@@ -366,24 +366,30 @@ function initDraws() {
     return { ...data, participants, eliminatedLog: [], winnersLog: [], winnersBase: 0, winnerText: '', modeStatus: '', finished: false };
   }
   let undoTimer = null;
+  // restore() returns false when it could not be done yet
+  function offerUndo(text, restore) {
+    $('undoText').textContent = text;
+    $('undoToast').hidden = false;
+    $('undoBtn').onclick = () => {
+      if (restore() !== false) $('undoToast').hidden = true;
+    };
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => { $('undoToast').hidden = true; }, 10000);
+  }
   function withUndo(text, action) {
     if (busy()) return;
     const before = captureDraw();
     const beforeId = store.activeId;
     action();
     closePrompt();
-    $('undoText').textContent = text;
-    $('undoToast').hidden = false;
-    $('undoBtn').onclick = () => {
-      if (busy()) return;
+    offerUndo(text, () => {
+      if (busy()) return false;
       const known = beforeId === null || store.items.some((d) => d.id === beforeId);
-      if (store.activeId !== beforeId && !commit(() => { store.activeId = known ? beforeId : null; })) return;
+      if (store.activeId !== beforeId && !commit(() => { store.activeId = known ? beforeId : null; })) return false;
       applyDraw(before);
       closePrompt();
-      $('undoToast').hidden = true;
-    };
-    clearTimeout(undoTimer);
-    undoTimer = setTimeout(() => { $('undoToast').hidden = true; }, 10000);
+      return true;
+    });
   }
   ui.restartBtn.addEventListener('click', () => {
     const draw = activeDraw();
@@ -463,5 +469,5 @@ function initDraws() {
   if (active && fingerprint(captureDraw(), false) === fingerprint(active.data, false)) applyResult(active.data);
   refresh();
 
-  return { has: (name) => !!byName(name), saveByName, openByName, empty, withUndo, activeName: () => (activeDraw() || { name: '' }).name };
+  return { has: (name) => !!byName(name), saveByName, openByName, empty, withUndo, offerUndo, activeName: () => (activeDraw() || { name: '' }).name };
 }

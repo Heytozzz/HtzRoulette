@@ -10,14 +10,7 @@ const SUB_STYLE_KEYS = ['bold', 'italic', 'underline', 'strike', 'uppercase'];
 const capitalize = (str) => str.charAt(0).toUpperCase() + str.slice(1);
 
 const state = {
-  participants: [],
-  spinning: false,
-  animating: false,
-  rotation: 0,
-  eliminatedLog: [],
-  winnersLog: [],
-  winnersBase: 0, // entries of winnersLog that come from the normal mode
-  autoTimer: null,
+  // participants, spinning, rotation, logs... belong to each wheel: see "Wheels" below
   colorPalette: 'red',
   // Sub text colors on the wheel; null = default (fill: white, stroke/glow: theme color)
   subColors: { fill: null, stroke: null, glow: null },
@@ -27,9 +20,7 @@ const state = {
   subStyles: { bold: false, italic: false, underline: false, strike: false, uppercase: false },
   userShadow: { enabled: false, color: '#000000' },
   soundPack: 'original', // key of SOUND_PACKS
-  recentOrder: [], // unique participant names in the order they joined (oldest first)
   wheelFontScale: 1,
-  subNames: new Set(),
   joinAccepted: false,
   joinCommand: '!join',
   themeImages: { bg: [], roulette: [] },
@@ -40,8 +31,6 @@ const state = {
   profilePhotoMap: new Map(),
   twitchApiToken: null,
   twitchApiTokenClientId: null,
-  // Lowercase name -> 'twitch' | 'kick' | 'tiktok', for people who joined from chat
-  participantPlatform: new Map(),
 };
 
 // Overlay mode: index.html?overlay=wheel|eliminated|participants&room=XXXX
@@ -49,6 +38,7 @@ const OVERLAY_PARAMS = new URLSearchParams(location.search);
 const OVERLAY_TYPE = OVERLAY_PARAMS.get('overlay');
 const IS_OVERLAY = ['wheel', 'eliminated', 'participants'].includes(OVERLAY_TYPE);
 const OVERLAY_SOUND = OVERLAY_PARAMS.get('sound') === '1';
+const OVERLAY_MANUAL = OVERLAY_PARAMS.get('wheel') === 'manual'; // shows the manual wheel instead of the main one
 
 // Timers that keep running in background tabs/minimized windows. Browsers
 // throttle/pause setTimeout and requestAnimationFrame there, but timers
@@ -104,12 +94,8 @@ const els = {
   startJoinBtn: document.getElementById('startJoinBtn'),
   stopJoinBtn: document.getElementById('stopJoinBtn'),
   joinStatusText: document.getElementById('joinStatusText'),
-  participantList: document.getElementById('participantList'),
-  wheelCanvas: document.getElementById('wheelCanvas'),
   wheelBox: document.getElementById('wheelBox'),
   resetBtn: document.getElementById('resetBtn'),
-  winnerText: document.getElementById('winnerText'),
-  modeStatus: document.getElementById('modeStatus'),
   subsOnlyCheckbox: document.getElementById('subsOnlyCheckbox'),
 
   spinDurationInput: document.getElementById('spinDurationInput'),
@@ -128,8 +114,6 @@ const els = {
   idleSpinCheckbox: document.getElementById('idleSpinCheckbox'),
   idleSpinSpeed: document.getElementById('idleSpinSpeed'),
   autoWaitInput: document.getElementById('autoWaitInput'),
-  eliminatedLogList: document.getElementById('eliminatedLogList'),
-  winnersLogList: document.getElementById('winnersLogList'),
 
   manualNameInput: document.getElementById('manualNameInput'),
   manualSubCheckbox: document.getElementById('manualSubCheckbox'),
@@ -256,7 +240,84 @@ SUB_STYLE_KEYS.forEach((k) => {
   els[`subStyle${capitalize(k)}`] = document.getElementById(`subStyle${capitalize(k)}`);
 });
 
-const ctx = els.wheelCanvas.getContext('2d');
+// --- Wheels ---
+// There are two: the main one (chat) and an optional one for manual entries (manual.js).
+// The code below works on `state` and `els` without knowing which wheel it is: the fields
+// that belong to a wheel are read from the active one. It is always the main wheel, except
+// while onWheel() runs something on the other. Callbacks that run later need bindWheel().
+function createWheel(ids) {
+  const nodes = {};
+  Object.entries(ids).forEach(([k, id]) => { nodes[k] = document.getElementById(id); });
+  return {
+    els: nodes,
+    ctx: nodes.wheelCanvas.getContext('2d'),
+    visible: true,
+    idleResumeAt: 0,
+    idleRamp: 0,
+    state: {
+      participants: [],
+      recentOrder: [], // unique participant names in the order they joined (oldest first)
+      subNames: new Set(),
+      // Lowercase name -> 'twitch' | 'kick' | 'tiktok', for people who joined from chat
+      participantPlatform: new Map(),
+      spinning: false,
+      animating: false,
+      rotation: 0,
+      eliminatedLog: [],
+      winnersLog: [],
+      winnersBase: 0, // entries of winnersLog that come from the normal mode
+      autoTimer: null,
+    },
+  };
+}
+const mainWheel = createWheel({
+  wheelCanvas: 'wheelCanvas',
+  winnerText: 'winnerText',
+  modeStatus: 'modeStatus',
+  participantCount: 'participantCount',
+  participantList: 'participantList',
+  eliminatedLogList: 'eliminatedLogList',
+  winnersLogList: 'winnersLogList',
+});
+const manualWheel = createWheel({
+  wheelCanvas: 'mwCanvas',
+  winnerText: 'mwWinnerText',
+  modeStatus: 'mwModeStatus',
+  participantCount: 'mwCount',
+  participantList: 'mwList',
+  eliminatedLogList: 'mwEliminatedList',
+  winnersLogList: 'mwWinnersList',
+});
+manualWheel.visible = false;
+const WHEELS = [mainWheel, manualWheel];
+let activeWheel = mainWheel;
+let ctx = mainWheel.ctx;
+
+function onWheel(wheel, fn) {
+  const previous = activeWheel;
+  activeWheel = wheel;
+  ctx = wheel.ctx;
+  try {
+    return fn();
+  } finally {
+    activeWheel = previous;
+    ctx = previous.ctx;
+  }
+}
+function bindWheel(fn) {
+  const wheel = activeWheel;
+  return (...args) => onWheel(wheel, () => fn(...args));
+}
+Object.keys(mainWheel.state).forEach((k) => {
+  Object.defineProperty(state, k, {
+    get: () => activeWheel.state[k],
+    set: (value) => { activeWheel.state[k] = value; },
+  });
+});
+Object.keys(mainWheel.els).forEach((k) => {
+  Object.defineProperty(els, k, { get: () => activeWheel.els[k] });
+});
+
 const PALETTE_HUES = { red: 355, pink: 325, purple: 275, blue: 215, cyan: 195, green: 145, yellow: 48, gray: 0, black: 0 };
 
 // h/s/l of a slice: brighter than before (the red palette no longer turns brown),
@@ -353,7 +414,7 @@ function getSettings() {
 function pointerCountForCurrentSettings() {
   const s = getSettings();
   // Only the places left by winners who did not answer are drawn again
-  if (extras && extras.respinCount && s.mode === 'winners') return Math.min(extras.respinCount, Math.max(1, state.participants.length));
+  if (extras && extras.respinCount && activeWheel === mainWheel && s.mode === 'winners') return Math.min(extras.respinCount, Math.max(1, state.participants.length));
   if (s.mode === 'elimination' && s.eliminationSubMode === 'multiple') {
     const maxRemovable = Math.max(1, state.participants.length - s.eliminationFinalWinnersCount);
     return Math.min(s.eliminationArrowCount, maxRemovable, Math.max(1, state.participants.length));
@@ -410,9 +471,11 @@ const WHEEL_RADIUS_RATIO = 250 / 280;
 
 function applyWheelScale(scaleValue) {
   const size = Math.round(WHEEL_BASE_SIZE * (scaleValue / 100));
-  els.wheelCanvas.width = size;
-  els.wheelCanvas.height = size;
-  els.wheelCanvas.style.setProperty('--wheel-size', `${size}px`);
+  WHEELS.forEach(({ els: { wheelCanvas } }) => {
+    wheelCanvas.width = size;
+    wheelCanvas.height = size;
+    wheelCanvas.style.setProperty('--wheel-size', `${size}px`);
+  });
   drawWheel();
   refreshLayoutMetrics();
 }
@@ -491,10 +554,14 @@ function createPlatformIcon(name) {
   return span;
 }
 
+// For changes that affect how both lists look
+function renderAllParticipants() {
+  WHEELS.forEach((wheel) => onWheel(wheel, renderParticipants));
+}
+
 function renderParticipants() {
   syncRecentOrder();
-  const slots = document.getElementById('participantCount');
-  if (slots) slots.textContent = t('slotsCount', { n: state.participants.length });
+  els.participantCount.textContent = t('slotsCount', { n: state.participants.length });
   els.participantList.innerHTML = '';
   if (state.participants.length === 0) {
     if (!IS_OVERLAY) {
@@ -553,21 +620,21 @@ function renderParticipants() {
     subBtn.className = `sub-btn${isSub ? ' active' : ''}`;
     subBtn.textContent = '\u2655';
     subBtn.title = t(isSub ? 'removeSubTitle' : 'makeSubTitle');
-    subBtn.addEventListener('click', () => toggleSubByName(name));
+    subBtn.addEventListener('click', bindWheel(() => toggleSubByName(name)));
     actions.appendChild(subBtn);
 
     const dupBtn = document.createElement('button');
     dupBtn.className = 'dup-btn';
     dupBtn.textContent = '+';
     dupBtn.title = t('duplicateTitle');
-    dupBtn.addEventListener('click', () => duplicateParticipantByName(name));
+    dupBtn.addEventListener('click', bindWheel(() => duplicateParticipantByName(name)));
     actions.appendChild(dupBtn);
 
     const removeBtn = document.createElement('button');
     removeBtn.className = 'remove-btn';
     removeBtn.textContent = '×';
     removeBtn.title = t('removeTitle');
-    removeBtn.addEventListener('click', () => removeParticipantByName(name));
+    removeBtn.addEventListener('click', bindWheel(() => removeParticipantByName(name)));
     actions.appendChild(removeBtn);
 
     li.appendChild(actions);
@@ -710,7 +777,7 @@ function renderLogs() {
       back.textContent = '↩';
       back.title = t('returnTitle', { name });
       back.setAttribute('aria-label', back.title);
-      back.addEventListener('click', () => returnEliminated(state.eliminatedLog.length - 1 - i));
+      back.addEventListener('click', bindWheel(() => returnEliminated(state.eliminatedLog.length - 1 - i)));
       li.appendChild(back);
     }
     els.eliminatedLogList.appendChild(li);
@@ -805,6 +872,7 @@ async function fetchProfilePhotos(names) {
         if (!state.profilePhotoMap.has(login)) state.profilePhotoMap.set(login, null);
       });
     }
+    profilePhotoFetchInFlight = false; // drawing may ask for the names of the other wheel
     drawWheel();
   } catch (err) {
     console.error('Twitch profile photo fetch failed:', err);
@@ -838,7 +906,12 @@ els.twitchClientSecret.addEventListener('change', () => {
 });
 
 // --- Wheel drawing ---
+// Redraws every wheel on screen. The animation loops use paintWheel() for just their own.
 function drawWheel() {
+  WHEELS.forEach((wheel) => { if (wheel.visible) onWheel(wheel, paintWheel); });
+}
+
+function paintWheel() {
   subStyleKeyCached = null; // colors/styles may have changed since the last frame
   const { width, height } = els.wheelCanvas;
   const cx = width / 2;
@@ -1234,13 +1307,15 @@ function subEffectsActive() {
 
 function effectsTick(now) {
   effectsRaf = null;
-  if (!subEffectsActive()) return;
-  if (!state.animating && now - lastEffectDraw >= effectsInterval) {
+  const animated = WHEELS.filter((wheel) => wheel.visible && onWheel(wheel, subEffectsActive));
+  if (!animated.length) return;
+  if (now - lastEffectDraw >= effectsInterval) {
     lastEffectDraw = now;
     const started = performance.now();
-    drawWheel();
+    animated.forEach((wheel) => { if (!wheel.state.animating) onWheel(wheel, paintWheel); });
     // Never spend more than about a third of the time drawing: a heavy wheel just animates at a lower frame rate
-    effectsInterval = Math.max(state.participants.length > 40 ? 50 : 33, (performance.now() - started) * 3);
+    const crowded = animated.some((wheel) => wheel.state.participants.length > 40);
+    effectsInterval = Math.max(crowded ? 50 : 33, (performance.now() - started) * 3);
   }
   if (effectsRaf === null) effectsRaf = requestAnimationFrame(effectsTick);
 }
@@ -1508,28 +1583,29 @@ function runSpinAnimation({ startRotation, targetRotation, duration, sliceAngle,
   let lastStep = 0;
   let finished = false;
   let watchdog = null;
+  const wheel = activeWheel;
 
   scheduleSpinSounds({ startRotation, targetRotation, duration, sliceAngle, endKind });
   state.animating = true;
   els.spinStyleSelect.disabled = true; // changing the style mid-spin would change where it lands
 
-  function step() {
+  const step = bindWheel(() => {
     if (finished) return;
     const now = performance.now();
     lastStep = now;
     const progress = Math.min((now - startTime) / duration, 1);
     state.rotation = startRotation + (targetRotation - startRotation) * spinEasing(progress);
-    drawWheel();
+    if (wheel.visible) paintWheel();
 
     if (progress >= 1) {
       finished = true;
       state.animating = false;
-      idleResumeAt = performance.now() + 2500; // the result stays still for a moment
-      els.spinStyleSelect.disabled = false;
+      wheel.idleResumeAt = performance.now() + 2500; // the result stays still for a moment
+      els.spinStyleSelect.disabled = WHEELS.some((w) => w.state.animating);
       bgTimers.clear(watchdog);
       onDone();
     }
-  }
+  });
 
   function frame() {
     if (finished) return;
@@ -1545,8 +1621,6 @@ function runSpinAnimation({ startRotation, targetRotation, duration, sliceAngle,
 // --- Slow idle rotation: the wheel creeps around while nobody is spinning ---
 // It eases in (and out of the way when a spin starts: spin() begins from the current angle).
 // Overlays run it on their own and are told whether it is on, how fast, and whether to hold.
-let idleResumeAt = 0;
-let idleRamp = 0;
 let idleLast = 0;
 const overlayIdle = { on: false, speed: 6, hold: false };
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1562,14 +1636,17 @@ function idleTick(now) {
   if (elapsed < 33) return; // ~30 fps is plenty for a slow turn
   idleLast = now;
   const dt = Math.min(0.1, elapsed / 1000);
+  WHEELS.forEach((wheel) => { if (wheel.visible) onWheel(wheel, () => idleStep(wheel, dt)); });
+}
+function idleStep(wheel, dt) {
   const idle = idleSettings();
-  if (!idle.on || reducedMotion.matches || document.hidden || state.animating || performance.now() < idleResumeAt) {
-    idleRamp = 0;
+  if (!idle.on || reducedMotion.matches || document.hidden || state.animating || performance.now() < wheel.idleResumeAt) {
+    wheel.idleRamp = 0;
     return;
   }
-  idleRamp = Math.min(1, idleRamp + dt / 1.5);
-  state.rotation += (idle.speed * idleRamp * dt * Math.PI) / 180;
-  drawWheel();
+  wheel.idleRamp = Math.min(1, wheel.idleRamp + dt / 1.5);
+  state.rotation += (idle.speed * wheel.idleRamp * dt * Math.PI) / 180;
+  paintWheel();
 }
 if (!IS_OVERLAY || OVERLAY_TYPE === 'wheel') requestAnimationFrame(idleTick);
 
@@ -1594,7 +1671,7 @@ function predictSpinEndKind(selection, settings) {
 }
 
 function spin() {
-  if (state.spinning || state.participants.length === 0) return;
+  if (!activeWheel.visible || state.spinning || state.participants.length === 0) return;
   if (extras && !extras.beforeSpin()) return;
   state.spinning = true;
   els.winnerText.textContent = '';
@@ -1617,7 +1694,8 @@ function spin() {
 
   const duration = settings.spinDurationMs;
   const endKind = predictSpinEndKind(getSelectionForRotation(targetRotation, pointerCount), settings);
-  sendOverlay({ t: 'spin', startRotation, targetRotation, duration, endKind });
+  const spinMessage = { t: 'spin', startRotation, targetRotation, duration, endKind };
+  sendOverlay(activeWheel === manualWheel ? { manual: spinMessage } : spinMessage);
   runSpinAnimation({
     startRotation,
     targetRotation,
@@ -1638,12 +1716,12 @@ function removeIndices(indices) {
 function scheduleAutoSpin(waitMs) {
   bgTimers.clear(state.autoTimer);
   if (!els.autoModeCheckbox.checked) return;
-  state.autoTimer = bgTimers.timeout(() => {
+  state.autoTimer = bgTimers.timeout(bindWheel(() => {
     if (els.autoModeCheckbox.checked) spin();
-  }, waitMs);
+  }), waitMs);
 }
 els.autoModeCheckbox.addEventListener('change', () => {
-  if (!els.autoModeCheckbox.checked) bgTimers.clear(state.autoTimer);
+  if (!els.autoModeCheckbox.checked) WHEELS.forEach((wheel) => bgTimers.clear(wheel.state.autoTimer));
 });
 
 function onSpinComplete(selection, settings) {
@@ -2541,7 +2619,7 @@ function applySubTextSettings(o) {
 
 function onSubTextChanged() {
   applySubStyleClasses();
-  renderParticipants(); // rebuilds the list (crown/styles) and saves
+  renderAllParticipants(); // rebuilds the lists (crown/styles) and saves
   drawWheel();
 }
 
@@ -3065,6 +3143,10 @@ const SAVED_STATE_KEY = 'htz_saved_state';
 function saveState() {
   if (IS_OVERLAY) return;
   queueOverlaySync();
+  if (activeWheel === manualWheel) {
+    saveManualWheel(); // manual.js
+    return;
+  }
   try {
     const data = {
       participants: state.participants,
@@ -3240,6 +3322,7 @@ function refreshLayoutMetrics() {
     if (el) bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
   });
   layoutMain().style.minHeight = `${bottom + LAYOUT_GRID}px`;
+  layoutMain().style.setProperty('--boxes-height', `${bottom + LAYOUT_GRID}px`); // the manual wheel goes below
 }
 
 function applyLayout(positions) {
@@ -3263,6 +3346,7 @@ function applyLayout(positions) {
 
 // Turns the current flow layout into positions (snapped to the grid)
 function freezeLayout() {
+  document.body.classList.remove('dual'); // measured without the manual wheel, which goes below the boxes
   const mainRect = layoutMain().getBoundingClientRect();
   const positions = {};
   LAYOUT_BOXES.forEach(({ id }) => {
@@ -3274,6 +3358,7 @@ function freezeLayout() {
       y: Math.max(0, snapToGrid(rect.top - mainRect.top)),
     };
   });
+  document.body.classList.toggle('dual', manualWheel.visible);
   applyLayout(positions);
   saveLayout();
 }
@@ -4428,6 +4513,8 @@ function queueOverlaySync() {
   queueMicrotask(() => {
     overlayQueued = false;
     sendOverlay(overlaySnapshot());
+    // Wrapped, so that only the overlays of the manual wheel read it
+    sendOverlay({ manual: manualWheel.visible ? onWheel(manualWheel, overlaySnapshot) : { t: 'off' } });
     const img = overlayImagesMessage();
     const sig = JSON.stringify({ l: img.list.map((x) => (x ? x.length : 0)), i: img.idx, f: img.full, p: img.profiles });
     if (sig !== overlayImagesSig) {
@@ -4450,6 +4537,7 @@ function fillOverlayLinks(room) {
     .forEach(([id, type]) => {
       document.getElementById(id).value = `${base}?overlay=${type}&room=${room}`;
     });
+  document.getElementById('overlayLinkManual').value = `${base}?overlay=wheel&wheel=manual&room=${room}`;
   document.querySelectorAll('[data-copy]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const input = document.getElementById(btn.dataset.copy);
@@ -4473,7 +4561,7 @@ function startOverlayHost() {
   }
 
   const mo = new MutationObserver(() => queueOverlaySync());
-  [els.winnerText, els.modeStatus].forEach((el) => mo.observe(el, { childList: true, characterData: true, subtree: true }));
+  WHEELS.flatMap((w) => [w.els.winnerText, w.els.modeStatus]).forEach((el) => mo.observe(el, { childList: true, characterData: true, subtree: true }));
 
   if (!window.Peer) { updateOverlayStatus('PeerJS no cargó'); return; }
   const open = () => {
@@ -4575,13 +4663,18 @@ function applyOverlayImages(m) {
   drawWheel();
 }
 
-function handleOverlayMessage(m) {
+function handleOverlayMessage(message) {
+  if (!message) return;
+  let m = message;
+  if (OVERLAY_MANUAL && message.t !== 'images') m = message.manual && { ...message.manual, sid: message.sid, seq: message.seq };
   if (!m || !m.t || m.t === 'hello') return;
   if (m.sid !== overlayRemoteSid) { overlayRemoteSid = m.sid; overlayLastSeq = 0; }
   if (m.seq <= overlayLastSeq) return; // same message arriving via both transports
   overlayLastSeq = m.seq;
 
   if (m.t === 'images') { applyOverlayImages(m); return; }
+  if (OVERLAY_MANUAL) document.getElementById('overlayRoot').style.visibility = m.t === 'off' ? 'hidden' : '';
+  if (m.t === 'off') return;
 
   if (m.t === 'spin') {
     if (overlaySpinning) return;
@@ -4664,6 +4757,7 @@ loadStrings().then(async () => {
   updateSettingsVisibility();
   if (!IS_OVERLAY) {
     draws = initDraws(); // draws.js
+    initManualWheel(); // manual.js
     extras = initExtras(); // extras.js
   }
   drawWheel();

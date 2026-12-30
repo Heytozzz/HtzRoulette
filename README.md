@@ -58,13 +58,22 @@ Encima de la lista de participantes puedes guardar el sorteo actual con un nombr
 
 **Reiniciar sorteo** vuelve al último guardado y devuelve a la ruleta a eliminados y ganadores. **Vaciar lista** quita a todos. Las dos acciones se pueden deshacer durante unos segundos. El botón ↩ junto a cada eliminado lo devuelve al sorteo. Desde el chat, `!htz guardar sorteo <nombre>` y `!htz cargar sorteo <nombre>` usan los mismos sorteos.
 
+### Dos ruletas a la vez (versión web)
+
+El interruptor **Dos ruletas**, en la cabecera, muestra una segunda ruleta junto a la del chat:
+
+- **Ruleta del chat:** recibe a quien entra con el comando. Mientras hay dos ruletas, su lista no muestra el formulario para añadir nombres.
+- **Ruleta manual:** solo recibe los nombres que escribes en su lista. Nadie entra en ella desde el chat.
+
+Cada una tiene su lista, sus eliminados y sus ganadores, y se gira por separado (clic en la ruleta, o Espacio para la del chat y Mayús + Espacio para la manual); pueden girar al mismo tiempo. Las opciones de "Sorteo", "Giro" y "Reglas" y el modo automático son comunes, salvo la confirmación en el chat, que solo se aplica a la ruleta del chat. Los sorteos guardados y los comandos de chat también son solo de la ruleta del chat. Al desactivar el interruptor, la ruleta manual conserva sus nombres. En Overlays hay un enlace propio para ella.
+
 ### Reglas, historial y presentación (versión web)
 
 - **Excluir a quien ya ganó:** quien aparece en el historial no puede entrar desde el chat y se quita de la ruleta al girar.
 - **Confirmar en el chat:** el ganador tiene los segundos que elijas para escribir en el chat. Si no responde, se vuelve a girar (en Eliminatoria, su puesto pasa al último eliminado).
 - **Historial:** fecha, sorteo y ganadores de cada resultado, en el botón "Historial" del panel Ganadores.
 - **Modo presentación (⛶):** oculta las opciones y agranda la ruleta.
-- **Atajos:** espacio (girar), B (barajar), Ctrl+Z (deshacer), / (buscar), M (silenciar), F (presentación).
+- **Atajos:** espacio (girar), Mayús + espacio (girar la ruleta manual), B (barajar), Ctrl+Z (deshacer), / (buscar), M (silenciar), F (presentación).
 
 ## Descargar la app
 
