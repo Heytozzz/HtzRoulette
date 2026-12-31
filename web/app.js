@@ -241,7 +241,7 @@ SUB_STYLE_KEYS.forEach((k) => {
 });
 
 // --- Wheels ---
-// There are two: the main one (chat) and an optional one for manual entries (manual.js).
+// There are two: the main one (chat) and an optional one with prizes (manual.js).
 // The code below works on `state` and `els` without knowing which wheel it is: the fields
 // that belong to a wheel are read from the active one. It is always the main wheel, except
 // while onWheel() runs something on the other. Callbacks that run later need bindWheel().
@@ -267,6 +267,8 @@ function createWheel(ids) {
       winnersLog: [],
       winnersBase: 0, // entries of winnersLog that come from the normal mode
       autoTimer: null,
+      // Prize wheel only: Map of prize -> % set by hand. null = every slot has the same chance
+      pins: null,
     },
   };
 }
@@ -289,6 +291,7 @@ const manualWheel = createWheel({
   winnersLogList: 'mwWinnersList',
 });
 manualWheel.visible = false;
+manualWheel.state.pins = new Map();
 const WHEELS = [mainWheel, manualWheel];
 let activeWheel = mainWheel;
 let ctx = mainWheel.ctx;
@@ -394,7 +397,7 @@ function t(key, vars = {}) {
 function getSettings() {
   return {
     spinDurationMs: Math.max(1, Number(els.spinDurationInput.value) || 4) * 1000,
-    mode: els.modeSelect.value,
+    mode: state.pins ? 'normal' : els.modeSelect.value, // the prize wheel gives one prize per spin
     eliminationSubMode: els.eliminationSubMode.value,
     eliminationArrowCount: Math.max(2, Number(els.eliminationArrowCount.value) || 2),
     eliminationFinalWinnersCount: Math.max(1, Number(els.eliminationFinalWinnersCount.value) || 1),
@@ -561,6 +564,11 @@ function renderAllParticipants() {
 
 function renderParticipants() {
   syncRecentOrder();
+  if (activeWheel === manualWheel) {
+    renderPrizes(); // manual.js
+    saveState();
+    return;
+  }
   els.participantCount.textContent = t('slotsCount', { n: state.participants.length });
   els.participantList.innerHTML = '';
   if (state.participants.length === 0) {
@@ -1333,7 +1341,7 @@ function subNameWidth(name, fontSize) {
 // Slices under an arrow pop out a little and light up. Names on the left half of the
 // wheel are turned around so they always read upright.
 function drawColorSlices(cx, cy, radius, count, names) {
-  const sliceAngle = (Math.PI * 2) / count;
+  const slices = sliceGeometry(count);
   const wheelRot = wheelDrawRotation();
   const under = new Set(
     names.length ? getSelectionForRotation(state.rotation, pointerCountForCurrentSettings()).indices : [],
@@ -1344,7 +1352,9 @@ function drawColorSlices(cx, cy, radius, count, names) {
   ctx.rotate(wheelRot);
 
   const paint = (i, hl) => {
-    const start = i * sliceAngle;
+    const start = slices.start(i);
+    const sliceAngle = slices.size(i);
+    if (!sliceAngle) return;
     const p = slicePaint(i, count);
     ctx.save();
     if (hl) {
@@ -1375,10 +1385,13 @@ function drawColorSlices(cx, cy, radius, count, names) {
   const baseFont = Math.round(21 * state.wheelFontScale);
   ctx.textAlign = 'right';
   for (let i = 0; i < count; i += 1) {
-    if (!names[i]) continue;
+    const sliceAngle = slices.size(i);
+    if (!names[i] || !sliceAngle) continue;
     const hl = under.has(i);
-    const fontSize = hl ? Math.round(baseFont * 1.1) : baseFont;
-    const angle = i * sliceAngle + sliceAngle / 2;
+    let fontSize = hl ? Math.round(baseFont * 1.1) : baseFont;
+    // A prize with a small chance has a thin slice: its name shrinks to stay inside
+    if (state.pins) fontSize = Math.max(8, Math.min(fontSize, Math.floor(sliceAngle * radius * 0.8)));
+    const angle = slices.start(i) + sliceAngle / 2;
     const flip = Math.cos(wheelRot + angle) < 0;
     const edge = radius - 10;
     ctx.font = `${fontSize}px ${WHEEL_FONT}`;
@@ -1402,13 +1415,15 @@ function drawColorSlices(cx, cy, radius, count, names) {
 }
 
 function drawAvatarSlices(cx, cy, radius, count, getImageForName) {
-  const sliceAngle = (Math.PI * 2) / count;
+  const slices = sliceGeometry(count);
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(wheelDrawRotation());
 
   for (let i = 0; i < count; i += 1) {
-    const start = i * sliceAngle;
+    const start = slices.start(i);
+    const sliceAngle = slices.size(i);
+    if (!sliceAngle) continue;
     const end = start + sliceAngle;
     const name = state.participants[i];
 
@@ -1475,11 +1490,11 @@ function drawFullWheelImage(cx, cy, radius, count) {
     ctx.fill();
   }
 
-  const sliceAngle = (Math.PI * 2) / count;
+  const slices = sliceGeometry(count);
   ctx.strokeStyle = '#000000';
   ctx.lineWidth = 2;
   for (let i = 0; i < count; i += 1) {
-    const angle = i * sliceAngle;
+    const angle = slices.start(i);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(radius * Math.cos(angle), radius * Math.sin(angle));
@@ -1547,15 +1562,37 @@ function normalizeAngle(angle) {
   return ((angle % twoPi) + twoPi) % twoPi;
 }
 
+// Where each slice starts, how wide it is and which one is at an angle. All slices are equal,
+// except on the prize wheel, where the width of a slice is its chance.
+function sliceGeometry(count) {
+  const full = Math.PI * 2;
+  if (!state.pins || !count || count !== state.participants.length) {
+    const size = full / Math.max(1, count);
+    return { start: (i) => i * size, size: () => size, at: (angle) => Math.floor(angle / size) % Math.max(1, count) };
+  }
+  const sizes = slotShares().map((share) => share * full); // manual.js
+  const starts = [];
+  let end = 0;
+  sizes.forEach((size) => { starts.push(end); end += size; });
+  return {
+    start: (i) => starts[i],
+    size: (i) => sizes[i],
+    at: (angle) => {
+      const i = sizes.findIndex((size, k) => size > 0 && angle < starts[k] + size);
+      return i >= 0 ? i : sizes.findLastIndex((size) => size > 0); // rounding at the very end of the turn
+    },
+  };
+}
+
 function getSelectionForRotation(rotation, pointerCount) {
   const count = state.participants.length;
   if (count === 0) return { indices: [], names: [] };
-  const sliceAngle = (Math.PI * 2) / count;
+  const slices = sliceGeometry(count);
   const pointerAngles = getPointerAngles(pointerCount);
 
   const rawIndices = pointerAngles.map((angle) => {
     const wheelSpaceAngle = normalizeAngle(angle - effectiveRotation(rotation));
-    return Math.floor(wheelSpaceAngle / sliceAngle) % count;
+    return slices.at(wheelSpaceAngle);
   });
 
   const indices = [...new Set(rawIndices)];
@@ -1578,14 +1615,14 @@ function spinEasing(x) {
 // Time-based animation. requestAnimationFrame draws it smoothly while the
 // tab is visible; a Web Worker watchdog keeps stepping it (and finishes it on
 // time) when the browser stops delivering animation frames in the background.
-function runSpinAnimation({ startRotation, targetRotation, duration, sliceAngle, endKind, onDone }) {
+function runSpinAnimation({ startRotation, targetRotation, duration, endKind, onDone }) {
   const startTime = performance.now();
   let lastStep = 0;
   let finished = false;
   let watchdog = null;
   const wheel = activeWheel;
 
-  scheduleSpinSounds({ startRotation, targetRotation, duration, sliceAngle, endKind });
+  scheduleSpinSounds({ startRotation, targetRotation, duration, endKind });
   state.animating = true;
   els.spinStyleSelect.disabled = true; // changing the style mid-spin would change where it lands
 
@@ -1679,15 +1716,24 @@ function spin() {
   const settings = getSettings();
   const pointerCount = pointerCountForCurrentSettings();
   const count = state.participants.length;
-  const sliceAngle = (Math.PI * 2) / count;
+  const slices = sliceGeometry(count);
 
-  const anchorIndex = Math.floor(Math.random() * count);
-  const targetSliceCenter = anchorIndex * sliceAngle + sliceAngle / 2;
+  // A random point of the circle, so that a slice is as likely as it is wide
+  const point = Math.random() * Math.PI * 2;
+  const anchorIndex = slices.at(point);
+  const anchorStart = slices.start(anchorIndex);
+  const anchorSize = slices.size(anchorIndex);
+  let target = anchorStart + anchorSize / 2;
+  if (state.pins) {
+    // Slices can be very wide here: stop at that point, away from the edges
+    target = Math.min(anchorStart + anchorSize * 0.95, Math.max(anchorStart + anchorSize * 0.05, point));
+    lockPrizes(true); // manual.js
+  }
   const extraSpins = 8 + Math.floor(Math.random() * 4);
 
   const startRotation = state.rotation;
-  // wheel mode: the wheel must end turned by -center; arrows mode: the arrow must end at +center
-  const desiredMod = normalizeAngle(spinStyle() === 'arrows' ? targetSliceCenter : -targetSliceCenter);
+  // wheel mode: the wheel must end turned by -target; arrows mode: the arrow must end at +target
+  const desiredMod = normalizeAngle(spinStyle() === 'arrows' ? target : -target);
   const currentMod = normalizeAngle(startRotation);
   const alignmentDelta = normalizeAngle(desiredMod - currentMod);
   const targetRotation = startRotation + alignmentDelta + extraSpins * Math.PI * 2;
@@ -1700,7 +1746,6 @@ function spin() {
     startRotation,
     targetRotation,
     duration,
-    sliceAngle,
     endKind,
     onDone: () => onSpinComplete(getSelectionForRotation(state.rotation, pointerCount), settings),
   });
@@ -1728,6 +1773,11 @@ function onSpinComplete(selection, settings) {
   state.spinning = false;
   const { indices, names } = selection;
   const uniqueRoundNames = [...new Set(names)];
+
+  if (state.pins) {
+    prizeWon(names[0], indices); // manual.js
+    return;
+  }
 
   if (settings.mode === 'normal') {
     els.winnerText.textContent = t('winner', { name: names[0] });
@@ -3061,14 +3111,15 @@ function scheduleSound(ctx, kind, when, gainScale = 1) {
 }
 
 // Times (ms from the start of the spin) at which a slice boundary crosses an arrow
-function computeTickTimesMs({ startRotation, targetRotation, duration, sliceAngle }) {
+function computeTickTimesMs({ startRotation, targetRotation, duration }) {
+  const slices = sliceGeometry(state.participants.length);
   const times = [];
   const MIN_TICK_GAP_MS = 20;
   let lastIndex = null;
   let lastTickMs = -Infinity;
   for (let ms = 0; ms <= duration; ms += 2) {
     const rot = startRotation + (targetRotation - startRotation) * spinEasing(ms / duration);
-    const idx = Math.floor(normalizeAngle(-effectiveRotation(rot)) / sliceAngle);
+    const idx = slices.at(normalizeAngle(-effectiveRotation(rot)));
     if (lastIndex !== null && idx !== lastIndex && ms - lastTickMs >= MIN_TICK_GAP_MS) {
       times.push(ms);
       lastTickMs = ms;
@@ -3082,7 +3133,7 @@ function computeTickTimesMs({ startRotation, targetRotation, duration, sliceAngl
 // every tick and the end sound are computed up front and scheduled on the
 // audio clock. The audio thread plays them on time regardless of whether the
 // tab is in the background or the main thread is throttled.
-function scheduleSpinSounds({ startRotation, targetRotation, duration, sliceAngle, endKind }) {
+function scheduleSpinSounds({ startRotation, targetRotation, duration, endKind }) {
   if (IS_OVERLAY && !OVERLAY_SOUND) return;
   let ctx;
   try {
@@ -3093,7 +3144,7 @@ function scheduleSpinSounds({ startRotation, targetRotation, duration, sliceAngl
   loadSoundPack(state.soundPack); // no-op when already loaded
   const startPerf = performance.now();
 
-  const tickTimesMs = computeTickTimesMs({ startRotation, targetRotation, duration, sliceAngle });
+  const tickTimesMs = computeTickTimesMs({ startRotation, targetRotation, duration });
 
   const schedule = () => {
     try {
@@ -4466,6 +4517,7 @@ function toDataUrl(blobUrl) {
 function overlaySnapshot() {
   const settings = {};
   OVERLAY_SETTING_KEYS.forEach((k) => { settings[k] = els[k].value; });
+  settings.modeSelect = getSettings().mode;
   return {
     t: 'state',
     participants: state.participants,
@@ -4473,6 +4525,7 @@ function overlaySnapshot() {
     subNames: [...state.subNames],
     eliminatedLog: state.eliminatedLog,
     winnersLog: state.winnersLog,
+    pins: state.pins && [...state.pins],
     rotation: state.rotation,
     idleSpin: els.idleSpinCheckbox.checked,
     idleSpeed: Number(els.idleSpinSpeed.value) || 6,
@@ -4628,6 +4681,7 @@ function applyOverlayState(m, keepRotation) {
   state.subNames = new Set(m.subNames);
   state.eliminatedLog = m.eliminatedLog;
   state.winnersLog = m.winnersLog;
+  state.pins = m.pins ? new Map(m.pins) : null;
   overlayIdle.on = !!m.idleSpin;
   overlayIdle.speed = Number(m.idleSpeed) || 6;
   overlayIdle.hold = !!m.idleHold;
@@ -4693,7 +4747,6 @@ function handleOverlayMessage(message) {
       targetRotation,
       duration: m.duration,
       endKind: m.endKind,
-      sliceAngle: (Math.PI * 2) / Math.max(1, state.participants.length),
       onDone: () => {
         overlaySpinning = false;
         if (overlayPending) {

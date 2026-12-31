@@ -77,12 +77,12 @@ function initExtras() {
   let pastWinners = new Set();
   function historyChanged() {
     history = history.slice(-HISTORY_MAX);
-    pastWinners = new Set(history.flatMap((h) => h.winners.map((n) => n.toLowerCase())));
+    pastWinners = new Set(history.filter((h) => h.mode !== 'prize').flatMap((h) => h.winners.map((n) => n.toLowerCase())));
     write(HISTORY_KEY, { items: history });
     renderHistory();
     renderAllParticipants();
   }
-  const MODE_KEYS = { normal: 'modeNormal', elimination: 'modeElimination', winners: 'modeWinnersShort' };
+  const MODE_KEYS = { normal: 'modeNormal', elimination: 'modeElimination', winners: 'modeWinnersShort', prize: 'modePrize' };
   const when = (at) => new Date(at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -126,14 +126,14 @@ function initExtras() {
     clearArmed = setTimeout(disarm, 4000);
   });
 
-  api.isExcluded = (name) => rules.exclude && pastWinners.has(name.toLowerCase());
+  api.isExcluded = (name) => rules.exclude && !state.pins && pastWinners.has(name.toLowerCase());
 
   // Runs before each spin; false cancels it
   api.beforeSpin = () => {
-    const isMain = activeWheel === mainWheel; // only the chat wheel waits for a confirmation
-    if (isMain) closeConfirm();
+    if (activeWheel !== mainWheel) return true; // the rules are about people, not prizes
+    closeConfirm();
     const midGame = els.modeSelect.value === 'elimination' && state.eliminatedLog.length > 0;
-    if (!rules.exclude || midGame || (isMain && api.respinCount)) return true;
+    if (!rules.exclude || midGame || api.respinCount) return true;
     const allowed = state.participants.filter((n) => !api.isExcluded(n));
     if (allowed.length === state.participants.length) return true;
     const unique = new Set(allowed).size;
@@ -171,7 +171,7 @@ function initExtras() {
   api.drawFinished = (winners) => {
     const isMain = activeWheel === mainWheel;
     if (isMain) api.respinCount = 0;
-    const entry = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), draw: isMain ? draws.activeName() : t('manualWheelTitle'), mode: els.modeSelect.value, winners: [...winners] };
+    const entry = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), draw: isMain ? draws.activeName() : t('manualWheelTitle'), mode: isMain ? els.modeSelect.value : 'prize', winners: [...winners] };
     history.push(entry);
     historyChanged();
     if (!isMain) return;
