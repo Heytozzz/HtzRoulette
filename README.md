@@ -62,18 +62,28 @@ Encima de la lista de participantes puedes guardar el sorteo actual con un nombr
 
 El interruptor **Dos ruletas**, en la cabecera, muestra una segunda ruleta junto a la del chat:
 
-- **Ruleta del chat:** recibe a quien entra con el comando. Mientras hay dos ruletas, su lista no muestra el formulario para añadir nombres.
-- **Ruleta manual:** solo recibe los nombres que escribes en su lista. Nadie entra en ella desde el chat.
+- **Ruleta del chat:** recibe a quien entra con el comando y a quien añadas a mano.
+- **Ruleta de premios:** solo contiene los premios que escribes. Nadie entra en ella desde el chat.
 
-Cada una tiene su lista, sus eliminados y sus ganadores, y se gira por separado (clic en la ruleta, o Espacio para la del chat y Mayús + Espacio para la manual); pueden girar al mismo tiempo. Las opciones de "Sorteo", "Giro" y "Reglas" y el modo automático son comunes, salvo la confirmación en el chat, que solo se aplica a la ruleta del chat. Los sorteos guardados y los comandos de chat también son solo de la ruleta del chat. Al desactivar el interruptor, la ruleta manual conserva sus nombres. En Overlays hay un enlace propio para ella.
+Cada una tiene su lista y sus resultados, y se gira por separado (clic en la ruleta, o Espacio para la del chat y Mayús + Espacio para la de premios); pueden girar al mismo tiempo. La de premios da siempre un premio por giro: el modo de "Sorteo", las "Reglas", el modo automático, los sorteos guardados y los comandos de chat son solo de la ruleta del chat. Las opciones de "Giro" son comunes. Al desactivar el interruptor, la ruleta de premios conserva su lista. En Overlays hay un enlace propio para ella.
+
+**Porcentajes:** cada premio tiene su probabilidad, y su porción en la ruleta mide lo mismo que ella. El total es siempre 100 %:
+
+- Lo que escribes se queda fijo (en negrita) y el resto se reparte a partes iguales entre los premios sin número propio.
+- Si lo que escribes no cabe, los demás se ajustan en proporción.
+- Borrar un número lo devuelve al cálculo automático. **Igualar %** lo hace con todos.
+- **+** añade otra unidad del mismo premio sin cambiar su porcentaje.
+
+**Quitar los que ya salieron:** cada premio que sale pierde una unidad y, si era la última, deja la ruleta; los porcentajes se recalculan. Se puede devolver con ↩ o, todos a la vez, con **Reiniciar**.
 
 ### Reglas, historial y presentación (versión web)
 
 - **Excluir a quien ya ganó:** quien aparece en el historial no puede entrar desde el chat y se quita de la ruleta al girar.
 - **Confirmar en el chat:** el ganador tiene los segundos que elijas para escribir en el chat. Si no responde, se vuelve a girar (en Eliminatoria, su puesto pasa al último eliminado).
+- **Resultado a la vista:** al terminar un giro, la ruleta se queda quieta con el ganador marcado hasta el siguiente giro o hasta que cambie la lista. Quien entra durante un giro cuenta para el siguiente.
 - **Historial:** fecha, sorteo y ganadores de cada resultado, en el botón "Historial" del panel Ganadores.
 - **Modo presentación (⛶):** oculta las opciones y agranda la ruleta.
-- **Atajos:** espacio (girar), Mayús + espacio (girar la ruleta manual), B (barajar), Ctrl+Z (deshacer), / (buscar), M (silenciar), F (presentación).
+- **Atajos:** espacio (girar), Mayús + espacio (girar la ruleta de premios), B (barajar), Ctrl+Z (deshacer), / (buscar), M (silenciar), F (presentación).
 
 ## Descargar la app
 

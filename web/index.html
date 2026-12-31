@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=41" />
+  <link rel="stylesheet" href="style.css?v=43" />
   <script src="analytics.js?v=1" defer></script>
 </head>
 <body>
@@ -37,7 +37,7 @@
         <button id="startJoinBtn" hidden data-i18n="startJoinBtn">Aceptar ingresos</button>
         <button id="stopJoinBtn" hidden data-i18n="stopJoinBtn" disabled>Detener ingresos</button>
         <label class="sw"><input id="subsOnlyCheckbox" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="subsOnlyLabel">Solo suscriptores</span></label>
-        <label class="sw" title="Añade una segunda ruleta solo para nombres escritos a mano" data-i18n-title="dualWheelTitle"><input id="dualWheelCheckbox" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="dualWheelLabel">Dos ruletas</span></label>
+        <label class="sw" title="Añade una segunda ruleta para sortear premios" data-i18n-title="dualWheelTitle"><input id="dualWheelCheckbox" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="dualWheelLabel">Dos ruletas</span></label>
         <span id="joinStatusText" data-i18n="joinStopped">Ingresos detenidos</span>
         <span id="cmdStatusText" class="cmd-status"></span>
       </div>
@@ -117,10 +117,10 @@
       </section>
     </div></div>
 
-    <!-- Second wheel, only for names added by hand (manual.js). Shown with the "Dos ruletas" switch -->
+    <!-- Second wheel, with prizes and their chances (manual.js). Shown with the "Dos ruletas" switch -->
     <div class="manual-zone">
       <section class="wheel-section" aria-labelledby="mwTitle">
-        <h2 id="mwTitle" class="wheel-title" data-i18n="manualWheelTitle">Ruleta manual</h2>
+        <h2 id="mwTitle" class="wheel-title" data-i18n="manualWheelTitle">Ruleta de premios</h2>
         <div class="wheel-stage"><div id="mwBox" class="wheel-box"><canvas id="mwCanvas" width="560" height="560"></canvas></div></div>
         <div class="messages-box">
           <div id="mwWinnerText" data-idle="Haz clic en la ruleta para girar" data-i18n-idle="spinHint"></div>
@@ -129,24 +129,20 @@
       </section>
       <div class="manual-list"><div class="fill-wrap">
         <section class="participants">
-          <h2><span data-i18n="manualListTitle">Entradas manuales</span><small id="mwCount"></small></h2>
+          <h2><span data-i18n="manualListTitle">Premios</span><small id="mwCount"></small></h2>
           <ul id="mwList"></ul>
+          <p id="mwShareNote" class="share-note" role="status"></p>
           <div class="add-participant">
             <div class="add-row">
-              <input id="mwNameInput" type="text" data-i18n-placeholder="manualNamePlaceholder" placeholder="Nombre" />
+              <input id="mwNameInput" type="text" data-i18n-placeholder="prizeNamePlaceholder" placeholder="Premio" />
+              <input id="mwShareInput" class="prize-share" type="number" min="0" max="100" step="any" placeholder="%" title="Porcentaje (opcional): vacío se calcula solo" data-i18n-title="prizeShareOptional" />
               <button id="mwAddBtn" class="primary" type="button" title="Añadir" data-i18n-title="addBtn">+</button>
             </div>
-            <div class="add-row">
-              <label class="sw"><input id="mwSubCheckbox" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="isSubLabel">Es sub</span></label>
-              <select id="mwSubTier" class="hidden">
-                <option value="1" data-i18n="tier1">Tier 1</option>
-                <option value="2" data-i18n="tier2">Tier 2</option>
-                <option value="3" data-i18n="tier3">Tier 3</option>
-              </select>
-            </div>
+            <label class="sw" title="Cada premio que sale se quita de la ruleta" data-i18n-title="prizeAutoRemoveTitle"><input id="mwAutoRemove" type="checkbox" /><span class="knob"></span><span class="sw-label" data-i18n="prizeAutoRemove">Quitar los que ya salieron</span></label>
             <div class="add-row manual-actions">
+              <button id="mwEvenBtn" type="button" title="Dar a todos el mismo porcentaje" data-i18n="prizeEven" data-i18n-title="prizeEvenTitle">Igualar %</button>
               <button id="mwShuffleBtn" type="button" data-i18n="shuffleBtn">Barajar</button>
-              <button id="mwRestartBtn" type="button" title="Devolver a la ruleta a eliminados y ganadores" data-i18n="manualRestart" data-i18n-title="manualRestartTitle">↺ Reiniciar</button>
+              <button id="mwRestartBtn" type="button" title="Devolver a la ruleta los premios que ya salieron" data-i18n="manualRestart" data-i18n-title="manualRestartTitle">↺ Reiniciar</button>
               <button id="mwEmptyBtn" type="button" data-i18n="manualEmpty">Vaciar</button>
             </div>
           </div>
@@ -154,11 +150,11 @@
       </div></div>
       <div class="right-column manual-logs"><div class="fill-wrap">
         <div class="eliminated-panel">
-          <h3 data-i18n="eliminatedLog">Eliminados</h3>
+          <h3 data-i18n="prizesRemoved">Retirados</h3>
           <ul id="mwEliminatedList" data-empty="Aún nada" data-i18n-empty="emptyLog"></ul>
         </div>
         <section class="logs-box">
-          <h3 data-i18n="winnersLog">Ganadores</h3>
+          <h3 data-i18n="prizesWon">Premios que salieron</h3>
           <ul id="mwWinnersList" data-empty="Aún nada" data-i18n-empty="emptyLog"></ul>
         </section>
       </div></div>
@@ -547,7 +543,7 @@
         <h3 data-i18n="cardOverlays">Fuentes de navegador para OBS</h3>
         <p class="modal-note" data-i18n="overlaysNote">Nota</p>
         <div class="row wide"><span data-i18n="overlayWheelLabel">Ruleta + mensajes de ganador/eliminado</span><div class="c"><div class="link"><input id="overlayLinkWheel" type="text" readonly /><button data-copy="overlayLinkWheel" data-i18n="copyBtn">Copiar</button></div></div></div>
-        <div class="row wide"><span data-i18n="overlayManualLabel">Ruleta manual (si está activada)</span><div class="c"><div class="link"><input id="overlayLinkManual" type="text" readonly /><button data-copy="overlayLinkManual" data-i18n="copyBtn">Copiar</button></div></div></div>
+        <div class="row wide"><span data-i18n="overlayManualLabel">Ruleta de premios (con «Dos ruletas» activado)</span><div class="c"><div class="link"><input id="overlayLinkManual" type="text" readonly /><button data-copy="overlayLinkManual" data-i18n="copyBtn">Copiar</button></div></div></div>
         <div class="row wide"><span data-i18n="overlayEliminatedLabel">Lista de eliminados</span><div class="c"><div class="link"><input id="overlayLinkEliminated" type="text" readonly /><button data-copy="overlayLinkEliminated" data-i18n="copyBtn">Copiar</button></div></div></div>
         <div class="row wide"><span data-i18n="overlayParticipantsLabel">Lista de participantes</span><div class="c"><div class="link"><input id="overlayLinkParticipants" type="text" readonly /><button data-copy="overlayLinkParticipants" data-i18n="copyBtn">Copiar</button></div></div></div>
         <p id="overlayStatusText" class="modal-note"></p>
@@ -597,9 +593,9 @@
   </div>
   <button id="presentExit" class="present-exit" type="button" data-i18n="presentExit">Salir de la presentación (Esc)</button>
   <div id="undoToast" class="undo-toast" role="status" hidden><span id="undoText"></span><button id="undoBtn" class="primary" type="button" data-i18n="undo">Deshacer</button></div>
-  <script src="app.js?v=45"></script>
-  <script src="manual.js?v=1"></script>
-  <script src="extras.js?v=2"></script>
+  <script src="app.js?v=48"></script>
+  <script src="manual.js?v=3"></script>
+  <script src="extras.js?v=3"></script>
   <script src="draws.js?v=4"></script>
   <script src="backup.js?v=4"></script>
 </body>

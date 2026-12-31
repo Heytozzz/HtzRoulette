@@ -413,8 +413,12 @@ main {
   text-shadow: 0 0 3px #000;
 }
 
+/* The canvas has more pixels than it takes on screen: its size comes from --wheel-size */
 :is(#wheelCanvas, #mwCanvas) {
   display: block;
+  width: var(--wheel-size, 560px);
+  height: auto;
+  aspect-ratio: 1;
 }
 
 :is(#winnerText, #mwWinnerText) {
@@ -1851,13 +1855,25 @@ body.custom-layout .confirm-box { position: static; flex-wrap: wrap; }
 .manual-zone, .wheel-title { display: none; }
 body.dual .manual-zone { display: contents; }
 body.dual .wheel-title { display: block; margin: 0; font: 800 18px/1.2 var(--display); }
-body.dual .left-column .add-participant { display: none; } /* names by hand go to the manual wheel */
 .manual-list { position: relative; min-height: 0; }
-.manual-actions button { flex: 1; padding: 6px 4px; font-size: 13px; white-space: nowrap; }
+.manual-actions { flex-wrap: wrap; }
+.manual-actions button { flex: 1 1 auto; padding: 6px 4px; font-size: 13px; white-space: nowrap; }
+#mwList { scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+#mwList::-webkit-scrollbar { display: block; width: 6px; }
+/* Prizes: name, chance, one more unit, remove. A chance set by hand stands out from the calculated ones */
+#mwList li:not(.empty-row) { grid-template-columns: minmax(0, 1fr) 76px 28px 28px; }
+.prize-share { width: 64px; padding: 4px 6px; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.prize-share::-webkit-inner-spin-button, .prize-share::-webkit-outer-spin-button { appearance: none; margin: 0; }
+#mwList .share { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 13px; }
+#mwList .prize-share { width: 60px; height: 26px; font-size: 13px; color: var(--muted); }
+#mwList .prize-share.pinned { color: var(--text); font-weight: 700; border-color: var(--accent); }
+.share-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.share-note:empty { display: none; }
+.manual-list .participants[inert] { opacity: 0.6; }
 
 body.dual:not(.custom-layout) main {
   max-width: 1840px;
-  grid-template-columns: 270px minmax(0, 1fr) minmax(0, 1fr) 270px;
+  grid-template-columns: 270px minmax(0, 1fr) minmax(0, 1fr) 330px;
   grid-template-rows: minmax(0, 1fr) 170px auto;
   grid-template-areas: "list wheel mwheel mlist" "logs wheel mwheel mlogs" "opts opts opts opts";
 }

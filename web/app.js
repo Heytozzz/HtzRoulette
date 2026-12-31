@@ -241,7 +241,7 @@ SUB_STYLE_KEYS.forEach((k) => {
 });
 
 // --- Wheels ---
-// There are two: the main one (chat) and an optional one for manual entries (manual.js).
+// There are two: the main one (chat) and an optional one with prizes (manual.js).
 // The code below works on `state` and `els` without knowing which wheel it is: the fields
 // that belong to a wheel are read from the active one. It is always the main wheel, except
 // while onWheel() runs something on the other. Callbacks that run later need bindWheel().
@@ -267,6 +267,10 @@ function createWheel(ids) {
       winnersLog: [],
       winnersBase: 0, // entries of winnersLog that come from the normal mode
       autoTimer: null,
+      // Prize wheel only: Map of prize -> % set by hand. null = every slot has the same chance
+      pins: null,
+      // What the wheel shows from the start of a spin until its list changes (see currentResult)
+      result: null,
     },
   };
 }
@@ -289,6 +293,7 @@ const manualWheel = createWheel({
   winnersLogList: 'mwWinnersList',
 });
 manualWheel.visible = false;
+manualWheel.state.pins = new Map();
 const WHEELS = [mainWheel, manualWheel];
 let activeWheel = mainWheel;
 let ctx = mainWheel.ctx;
@@ -318,24 +323,44 @@ Object.keys(mainWheel.els).forEach((k) => {
   Object.defineProperty(els, k, { get: () => activeWheel.els[k] });
 });
 
-const PALETTE_HUES = { red: 355, pink: 325, purple: 275, blue: 215, cyan: 195, green: 145, yellow: 48, gray: 0, black: 0 };
+// Two tones per palette, [h, s, l], that alternate around the wheel: a deep one and a lighter
+// one, saturated enough not to look dull and dark enough not to glare
+const PALETTE_TONES = {
+  red: [[357, 80, 41], [5, 86, 53]],
+  pink: [[325, 72, 48], [333, 84, 63]],
+  purple: [[264, 64, 48], [274, 74, 62]],
+  blue: [[220, 76, 46], [210, 84, 57]],
+  cyan: [[195, 86, 36], [187, 78, 46]],
+  green: [[152, 74, 30], [143, 62, 43]],
+  yellow: [[34, 90, 48], [45, 94, 56]],
+  gray: [[250, 6, 36], [250, 6, 55]],
+  black: [[255, 10, 10], [255, 9, 21]],
+};
+// Rainbow: each hue has its own strength, since yellows and greens glare long before blues do
+const RAINBOW_TONES = [
+  [0, 80, 51], [25, 88, 53], [45, 92, 53], [80, 64, 45], [140, 62, 41], [175, 74, 39],
+  [200, 82, 46], [222, 78, 57], [255, 70, 61], [285, 62, 55], [325, 74, 56], [360, 80, 51],
+];
 
-// h/s/l of a slice: brighter than before (the red palette no longer turns brown),
-// going from a base color to a lighter one and back as the wheel fills up.
 function slicePaint(index, count) {
+  let tone;
   if (state.colorPalette === 'rainbow') {
     const h = (index * 360) / count;
-    return { h, s: 70, l: 52, color: `hsl(${h}, 70%, 52%)`, edge: 'rgba(0, 0, 0, 0.35)' };
+    const k = RAINBOW_TONES.findIndex((stop) => stop[0] > h);
+    const [from, to] = [RAINBOW_TONES[k - 1], RAINBOW_TONES[k]];
+    const f = (h - from[0]) / (to[0] - from[0]);
+    tone = [h, from[1] + (to[1] - from[1]) * f, from[2] + (to[2] - from[2]) * f];
+  } else {
+    const [deep, light] = PALETTE_TONES[state.colorPalette] || PALETTE_TONES.red;
+    tone = index % 2 ? light : deep;
+    // With an odd number, the last slice touches the first: it takes the tone in between
+    if (count > 1 && count % 2 && index === count - 1) {
+      const turn = ((light[0] - deep[0] + 540) % 360) - 180;
+      tone = [(deep[0] + turn / 2 + 360) % 360, (deep[1] + light[1]) / 2, (deep[2] + light[2]) / 2];
+    }
   }
-  const black = state.colorPalette === 'black';
-  const mono = black || state.colorPalette === 'gray';
-  const base = PALETTE_HUES[state.colorPalette] ?? PALETTE_HUES.red;
-  const posInCircle = index / count;
-  const triangle = posInCircle < 0.5 ? posInCircle * 2 : (1 - posInCircle) * 2;
-  const h = mono ? 0 : (base + (index % 2 ? 10 : -10) + 360) % 360;
-  const sat = mono ? 0 : Math.round(78 + triangle * 18);
-  const l = Math.round(black ? 7 + triangle * 20 : (mono ? 30 : 44) + triangle * (mono ? 36 : 20));
-  return { h, s: sat, l, color: `hsl(${h}, ${sat}%, ${l}%)`, edge: black ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.35)' };
+  const [h, sat, l] = tone;
+  return { h, s: sat, l, color: `hsl(${h}, ${sat}%, ${l}%)`, edge: state.colorPalette === 'black' ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.38)' };
 }
 
 // Relative luminance (0..1) of an hsl color: decides between dark and white text on a slice
@@ -394,7 +419,7 @@ function t(key, vars = {}) {
 function getSettings() {
   return {
     spinDurationMs: Math.max(1, Number(els.spinDurationInput.value) || 4) * 1000,
-    mode: els.modeSelect.value,
+    mode: state.pins ? 'normal' : els.modeSelect.value, // the prize wheel gives one prize per spin
     eliminationSubMode: els.eliminationSubMode.value,
     eliminationArrowCount: Math.max(2, Number(els.eliminationArrowCount.value) || 2),
     eliminationFinalWinnersCount: Math.max(1, Number(els.eliminationFinalWinnersCount.value) || 1),
@@ -468,14 +493,16 @@ els.manualSubCheckbox.addEventListener('change', () => {
 // The canvas has a margin around the wheel for the selection arrows (30px at 100%): 560 / 2 - 30 = 250 = wheel radius
 const WHEEL_BASE_SIZE = 560;
 const WHEEL_RADIUS_RATIO = 250 / 280;
+// Canvas pixels per CSS pixel, so that names and edges stay sharp. A crowded wheel goes back
+// to 1, or it would not turn smoothly
+const SHARP_DENSITY = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+const SHARP_MAX_SLICES = 120;
+let wheelDensity = 1; // of the wheel being painted
+let wheelSize = WHEEL_BASE_SIZE; // CSS pixels
 
 function applyWheelScale(scaleValue) {
-  const size = Math.round(WHEEL_BASE_SIZE * (scaleValue / 100));
-  WHEELS.forEach(({ els: { wheelCanvas } }) => {
-    wheelCanvas.width = size;
-    wheelCanvas.height = size;
-    wheelCanvas.style.setProperty('--wheel-size', `${size}px`);
-  });
+  wheelSize = Math.round(WHEEL_BASE_SIZE * (scaleValue / 100));
+  WHEELS.forEach(({ els: { wheelCanvas } }) => wheelCanvas.style.setProperty('--wheel-size', `${wheelSize}px`));
   drawWheel();
   refreshLayoutMetrics();
 }
@@ -561,6 +588,11 @@ function renderAllParticipants() {
 
 function renderParticipants() {
   syncRecentOrder();
+  if (activeWheel === manualWheel) {
+    renderPrizes(); // manual.js
+    saveState();
+    return;
+  }
   els.participantCount.textContent = t('slotsCount', { n: state.participants.length });
   els.participantList.innerHTML = '';
   if (state.participants.length === 0) {
@@ -913,13 +945,20 @@ function drawWheel() {
 
 function paintWheel() {
   subStyleKeyCached = null; // colors/styles may have changed since the last frame
-  const { width, height } = els.wheelCanvas;
+  const slots = wheelSlots();
+  wheelDensity = slots.length > SHARP_MAX_SLICES ? 1 : SHARP_DENSITY;
+  const canvas = els.wheelCanvas;
+  const pixels = Math.round(wheelSize * wheelDensity);
+  if (canvas.width !== pixels || canvas.height !== pixels) canvas.width = canvas.height = pixels;
+  const width = wheelSize;
+  const height = wheelSize;
   const cx = width / 2;
   const cy = height / 2;
   const radius = Math.min(cx, cy) * WHEEL_RADIUS_RATIO;
 
+  ctx.setTransform(wheelDensity, 0, 0, wheelDensity, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  const count = state.participants.length;
+  const count = slots.length;
 
   drawRim(cx, cy, radius);
 
@@ -933,12 +972,13 @@ function paintWheel() {
   const mode = state.rouletteImageMode;
   if (mode === 'full-wheel' && state.fullWheelImageUrl) {
     drawFullWheelImage(cx, cy, radius, count);
+    drawGloss(cx, cy, radius);
   } else if (mode === 'per-player') {
     drawAvatarSlices(cx, cy, radius, count, getPlayerImage);
   } else if (mode === 'profile-photos') {
     drawAvatarSlices(cx, cy, radius, count, getProfilePhotoImage);
   } else {
-    drawColorSlices(cx, cy, radius, count, state.participants);
+    drawColorSlices(cx, cy, radius, count, slots);
   }
 
   drawHub(cx, cy, radius);
@@ -946,33 +986,80 @@ function paintWheel() {
   updateEffectsLoop();
 }
 
-// Dark rim with a ring of bulbs (they blink while the wheel is spinning). It lives in the
-// canvas margin that is reserved for the arrows.
+// --- Satin finish: volume from gradients. The light comes from the top left and does not turn ---
+function linearLight(radius, ...stops) {
+  const g = ctx.createLinearGradient(-radius * 0.5, -radius, radius * 0.5, radius);
+  stops.forEach(([at, color]) => g.addColorStop(at, color));
+  return g;
+}
+function radialLight(radius, ...stops) {
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+  stops.forEach(([at, color]) => g.addColorStop(at, color));
+  return g;
+}
+const steel = (radius) => linearLight(radius, [0, '#6d6a7c'], [0.35, '#2b2836'], [0.65, '#17151f'], [1, '#4b4858']);
+function fillDisc(radius, fill) {
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+function strokeDisc(radius, width, color) {
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.lineWidth = width;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}
+// Canvas shadows ignore the scale of the canvas, so it has to be added by hand
+function dropShadow(g, color, blur, offsetY = 0) {
+  const m = g.getTransform();
+  const scale = Math.hypot(m.a, m.b);
+  g.shadowColor = color;
+  g.shadowBlur = blur * scale;
+  g.shadowOffsetY = offsetY * scale;
+}
+
+// The rim, the light and the hub never turn: they are drawn once and then copied on every frame
+const wheelLayers = new Map();
+function drawLayer(name, cx, cy, reach, draw) {
+  const key = `${name}|${reach}|${wheelAccent}|${wheelDensity}`;
+  let layer = wheelLayers.get(key);
+  if (!layer) {
+    if (wheelLayers.size > 12) wheelLayers.clear(); // left over from other sizes or palettes
+    layer = document.createElement('canvas');
+    layer.width = layer.height = Math.ceil(reach * 2 * wheelDensity);
+    const target = ctx;
+    ctx = layer.getContext('2d');
+    ctx.setTransform(wheelDensity, 0, 0, wheelDensity, reach * wheelDensity, reach * wheelDensity);
+    draw();
+    ctx = target;
+    wheelLayers.set(key, layer);
+  }
+  ctx.drawImage(layer, cx - reach, cy - reach, layer.width / wheelDensity, layer.height / wheelDensity);
+}
+
+// Dark metal ring with a thin line of the theme color. It lives in the canvas margin that is
+// reserved for the arrows.
 function drawRim(cx, cy, radius) {
   const k = radius / POINTER_REF_RADIUS;
-  const outer = radius + 24 * k;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.beginPath();
-  ctx.arc(0, 0, outer - k, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(10, 8, 18, 0.85)';
-  ctx.fill();
-  ctx.lineWidth = Math.max(1, 2 * k);
-  ctx.strokeStyle = wheelAccent;
-  ctx.stroke();
-  const bulbs = 28;
-  const phase = state.animating ? Math.floor(performance.now() / 90) : 0;
-  for (let i = 0; i < bulbs; i += 1) {
-    const a = (i / bulbs) * Math.PI * 2;
-    const lit = (i + phase) % 2 === 0;
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * (radius + 12 * k), Math.sin(a) * (radius + 12 * k), 3.2 * k, 0, Math.PI * 2);
-    ctx.fillStyle = lit ? '#fff6c8' : 'rgba(255, 255, 255, 0.22)';
-    ctx.shadowColor = lit ? '#ffd84a' : 'transparent';
-    ctx.shadowBlur = lit ? 10 * k : 0;
-    ctx.fill();
-  }
-  ctx.restore();
+  drawLayer('rim', cx, cy, radius / WHEEL_RADIUS_RATIO, () => {
+    ctx.save();
+    dropShadow(ctx, 'rgba(0, 0, 0, 0.6)', 9 * k, 2 * k);
+    fillDisc(radius + 20 * k, steel(radius));
+    ctx.restore();
+    strokeDisc(radius + 19.5 * k, 1, 'rgba(255, 255, 255, 0.22)');
+    fillDisc(radius + 7 * k, '#0c0a13');
+    strokeDisc(radius + 5 * k, Math.max(1, 1.5 * k), wheelAccent);
+  });
+}
+
+// Soft light over the slices
+function drawGloss(cx, cy, radius) {
+  drawLayer('gloss', cx, cy, radius, () => {
+    fillDisc(radius, linearLight(radius, [0, 'rgba(255, 255, 255, 0.10)'], [0.45, 'rgba(255, 255, 255, 0)'], [1, 'rgba(0, 0, 0, 0.12)']));
+    fillDisc(radius, radialLight(radius, [0, 'rgba(0, 0, 0, 0)'], [0.92, 'rgba(0, 0, 0, 0)'], [1, 'rgba(0, 0, 0, 0.3)']));
+  });
 }
 
 // Cuts a name with "…" so that it never reaches the hub (measured once per font and width)
@@ -993,15 +1080,14 @@ function fitWheelName(name, max) {
 
 function drawHub(cx, cy, radius) {
   const k = radius / POINTER_REF_RADIUS;
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, 17 * k, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(10, 8, 18, 0.9)';
-  ctx.fill();
-  ctx.lineWidth = Math.max(1, 3 * k);
-  ctx.strokeStyle = wheelAccent;
-  ctx.stroke();
-  ctx.restore();
+  drawLayer('hub', cx, cy, 44 * k, () => {
+    ctx.save();
+    dropShadow(ctx, 'rgba(0, 0, 0, 0.6)', 10 * k, 3 * k);
+    fillDisc(28 * k, steel(28 * k));
+    ctx.restore();
+    fillDisc(20 * k, linearLight(20 * k, [0, '#1a1723'], [1, '#34303f']));
+    strokeDisc(20 * k, Math.max(1, 1.5 * k), wheelAccent);
+  });
 }
 
 // Normal users' wheel text: white, with an optional drop shadow.
@@ -1009,10 +1095,15 @@ function drawHub(cx, cy, radius) {
 function drawUserText(text, x, y, fontSize, color = '#fff') {
   ctx.fillStyle = color;
   if (!state.userShadow.enabled) {
+    if (color === '#fff' && wheelDensity > 1) { // a plain dark copy: blurred shadows are slow with many names
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.fillText(text, x, y + 1.2);
+      ctx.fillStyle = color;
+    }
     ctx.fillText(text, x, y);
     return;
   }
-  const offset = Math.max(1.5, fontSize * 0.1);
+  const offset = Math.max(1.5, fontSize * 0.1) * wheelDensity;
   if (state.participants.length > 80) {
     // Crowded wheel: a blurred shadow per name is too slow, so draw a plain dark copy
     // shifted in screen space (the offset is rotated into the text's own frame).
@@ -1028,7 +1119,7 @@ function drawUserText(text, x, y, fontSize, color = '#fff') {
   }
   ctx.save();
   ctx.shadowColor = state.userShadow.color;
-  ctx.shadowBlur = Math.max(3, fontSize * 0.25);
+  ctx.shadowBlur = Math.max(3, fontSize * 0.25) * wheelDensity;
   ctx.shadowOffsetX = offset;
   ctx.shadowOffsetY = offset;
   ctx.fillText(text, x, y);
@@ -1103,6 +1194,8 @@ function layoutSubText(g, name, fontSize) {
 // opts.staticOnly ignores the animated effects (used to build cached sprites);
 // opts.lite uses a cheaper glow (one pass, smaller blur) for crowded wheels.
 function renderSubText(g, name, x, y, fontSize, slot, opts = {}) {
+  const m = g.getTransform();
+  const shadowScale = Math.hypot(m.a, m.b); // shadows ignore the scale of the canvas
   const fx = opts.staticOnly ? NO_EFFECTS : state.subEffects;
   const st = state.subStyles;
   const time = performance.now() / 1000;
@@ -1131,7 +1224,7 @@ function renderSubText(g, name, x, y, fontSize, slot, opts = {}) {
   };
 
   const baseY = y + (fx.bounce ? -Math.abs(Math.sin(time * 5 + phase)) * fontSize * 0.4 : 0);
-  g.globalAlpha = fx.blink && Math.sin(time * 6 + phase) <= -0.2 ? 0.15 : 1;
+  g.globalAlpha *= fx.blink && Math.sin(time * 6 + phase) <= -0.2 ? 0.15 : 1;
 
   const strokeText = (ox, oy) => {
     if (!perChar) g.strokeText(text, textX + ox, baseY + oy);
@@ -1167,7 +1260,7 @@ function renderSubText(g, name, x, y, fontSize, slot, opts = {}) {
   g.lineWidth = Math.max(3, fontSize * 0.2);
   g.strokeStyle = getSubStrokeColor();
   g.shadowColor = getSubGlowColor();
-  g.shadowBlur = opts.lite ? Math.max(6, fontSize * 0.35) : Math.max(10, fontSize * 0.6);
+  g.shadowBlur = (opts.lite ? Math.max(6, fontSize * 0.35) : Math.max(10, fontSize * 0.6)) * shadowScale;
   strokeText(mx, my);
   if (!opts.lite) strokeText(mx, my); // second pass makes the glow stronger
 
@@ -1187,7 +1280,7 @@ function renderSubText(g, name, x, y, fontSize, slot, opts = {}) {
   if (st.underline || st.strike) {
     g.fillStyle = fillColor(0);
     g.shadowColor = getSubGlowColor();
-    g.shadowBlur = fontSize * 0.3;
+    g.shadowBlur = (fontSize * 0.3) * shadowScale;
     const thick = Math.max(1.5, fontSize * 0.08);
     if (st.underline) g.fillRect(textX + mx, baseY + my + fontSize * 0.16, textW, thick);
     if (st.strike) g.fillRect(textX + mx, baseY + my - fontSize * 0.3, textW, thick);
@@ -1204,7 +1297,7 @@ function renderSubText(g, name, x, y, fontSize, slot, opts = {}) {
       g.lineWidth = Math.max(2, fontSize * 0.14);
       g.strokeStyle = getSubStrokeColor();
       g.shadowColor = '#ffd700';
-      g.shadowBlur = fontSize * 0.35;
+      g.shadowBlur = (fontSize * 0.35) * shadowScale;
       g.strokeText('\u2655', bx, by);
       g.shadowBlur = 0;
       g.shadowColor = 'transparent';
@@ -1212,7 +1305,7 @@ function renderSubText(g, name, x, y, fontSize, slot, opts = {}) {
       g.fillText('\u2655', bx, by);
     } else {
       g.shadowColor = getSubGlowColor();
-      g.shadowBlur = fontSize * 0.3;
+      g.shadowBlur = (fontSize * 0.3) * shadowScale;
       g.drawImage(badge.img, bx, by - fontSize * 0.3 - badgeSize / 2, badgeSize, badgeSize);
     }
   }
@@ -1330,42 +1423,52 @@ function subNameWidth(name, fontSize) {
   return layout.badgeW + layout.textW;
 }
 
-// Slices under an arrow pop out a little and light up. Names on the left half of the
+// Slices under an arrow pop out a little and light up; next to a result, the rest go dark. Names on the left half of the
 // wheel are turned around so they always read upright.
 function drawColorSlices(cx, cy, radius, count, names) {
-  const sliceAngle = (Math.PI * 2) / count;
+  const slices = sliceGeometry(count);
   const wheelRot = wheelDrawRotation();
-  const under = new Set(
-    names.length ? getSelectionForRotation(state.rotation, pointerCountForCurrentSettings()).indices : [],
-  );
-  const popScale = 1.035;
+  const under = new Set(names.length ? markedSlices() : []);
+  const popScale = 1.02;
+  const result = currentResult();
+  const dimOthers = !!result && result.done && under.size > 0;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(wheelRot);
 
   const paint = (i, hl) => {
-    const start = i * sliceAngle;
+    const start = slices.start(i);
+    const sliceAngle = slices.size(i);
+    if (!sliceAngle) return;
     const p = slicePaint(i, count);
     ctx.save();
-    if (hl) {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
-      ctx.shadowBlur = 22;
-      ctx.shadowOffsetY = 4;
-    }
+    if (hl) dropShadow(ctx, 'rgba(0, 0, 0, 0.6)', 14, 2);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, hl ? radius * popScale : radius, start, start + sliceAngle);
     ctx.closePath();
-    ctx.fillStyle = hl ? `hsl(${p.h}, ${p.s}%, ${Math.min(p.l + 14, 74)}%)` : p.color;
+    ctx.fillStyle = hl ? `hsl(${p.h}, ${p.s}%, ${Math.min(p.l + 9, 66)}%)` : p.color;
     ctx.fill();
     ctx.restore();
+    if (hl) {
+      ctx.fillStyle = shade;
+      ctx.fill();
+    }
     if (hl || count <= 120) {
-      ctx.lineWidth = hl ? 2.5 : 1.2;
-      ctx.strokeStyle = hl ? 'rgba(255, 255, 255, 0.85)' : p.edge;
+      ctx.lineWidth = hl ? 2 : 1;
+      ctx.strokeStyle = hl ? 'rgba(255, 255, 255, 0.8)' : p.edge;
       ctx.stroke();
     }
   };
+  // Darker towards the middle. One gradient serves all the slices
+  const shade = radialLight(radius * popScale, [0, 'rgba(0, 0, 0, 0.34)'], [0.6, 'rgba(0, 0, 0, 0.06)'], [0.88, 'rgba(255, 255, 255, 0.05)'], [1, 'rgba(255, 255, 255, 0)']);
   for (let i = 0; i < count; i += 1) if (!under.has(i)) paint(i, false);
+  fillDisc(radius, shade);
+  if (dimOthers) fillDisc(radius, 'rgba(8, 6, 14, 0.4)');
+  ctx.save();
+  ctx.rotate(-wheelRot);
+  drawGloss(0, 0, radius);
+  ctx.restore();
   under.forEach((i) => paint(i, true));
 
   // Names in a second pass: a sub's glow is no longer painted over by the next
@@ -1375,24 +1478,28 @@ function drawColorSlices(cx, cy, radius, count, names) {
   const baseFont = Math.round(21 * state.wheelFontScale);
   ctx.textAlign = 'right';
   for (let i = 0; i < count; i += 1) {
-    if (!names[i]) continue;
+    const sliceAngle = slices.size(i);
+    if (!names[i] || !sliceAngle) continue;
     const hl = under.has(i);
-    const fontSize = hl ? Math.round(baseFont * 1.1) : baseFont;
-    const angle = i * sliceAngle + sliceAngle / 2;
+    let fontSize = hl ? Math.round(baseFont * 1.1) : baseFont;
+    // A prize with a small chance has a thin slice: its name shrinks to stay inside
+    if (wheelPins()) fontSize = Math.max(8, Math.min(fontSize, Math.floor(sliceAngle * radius * 0.8)));
+    const angle = slices.start(i) + sliceAngle / 2;
     const flip = Math.cos(wheelRot + angle) < 0;
-    const edge = radius - 10;
-    ctx.font = `${fontSize}px ${WHEEL_FONT}`;
+    const edge = radius - 14 * (radius / POINTER_REF_RADIUS) - 8; // clear of the tip of the arrow
+    ctx.font = `${wheelDensity > 1 ? 600 : 400} ${fontSize}px ${WHEEL_FONT}`;
     const label = fitWheelName(names[i], radius * 0.9 - 10 - (state.subNames.has(names[i]) ? fontSize * 1.3 : 0));
     ctx.save();
+    if (dimOthers && !hl) ctx.globalAlpha = 0.55;
     ctx.rotate(angle);
     if (flip) ctx.rotate(Math.PI);
     if (state.subNames.has(names[i])) {
       drawSubText(label, flip ? -edge + subNameWidth(label, fontSize) : edge, 4, fontSize, i);
     } else {
       const p = slicePaint(i, count);
-      const light = hl ? Math.min(p.l + 14, 74) : p.l;
+      const light = hl ? Math.min(p.l + 9, 66) : p.l;
       if (flip) ctx.textAlign = 'left';
-      drawUserText(label, flip ? -edge : edge, 4, fontSize, lumaOf(p.h, p.s, light) > 0.4 ? '#14101c' : '#fff');
+      drawUserText(label, flip ? -edge : edge, 4, fontSize, lumaOf(p.h, p.s, light) > 0.38 ? '#14101c' : '#fff');
     }
     ctx.restore();
     ctx.textAlign = 'right';
@@ -1402,24 +1509,26 @@ function drawColorSlices(cx, cy, radius, count, names) {
 }
 
 function drawAvatarSlices(cx, cy, radius, count, getImageForName) {
-  const sliceAngle = (Math.PI * 2) / count;
+  const slices = sliceGeometry(count);
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(wheelDrawRotation());
 
   for (let i = 0; i < count; i += 1) {
-    const start = i * sliceAngle;
+    const start = slices.start(i);
+    const sliceAngle = slices.size(i);
+    if (!sliceAngle) continue;
     const end = start + sliceAngle;
-    const name = state.participants[i];
+    const name = wheelSlots()[i];
 
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, radius, start, end);
     ctx.closePath();
-    ctx.fillStyle = '#20212a';
+    ctx.fillStyle = i % 2 ? '#2b2937' : '#211f2b';
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
     ctx.stroke();
 
     const imageUrl = getImageForName(name);
@@ -1475,11 +1584,11 @@ function drawFullWheelImage(cx, cy, radius, count) {
     ctx.fill();
   }
 
-  const sliceAngle = (Math.PI * 2) / count;
-  ctx.strokeStyle = '#000000';
-  ctx.lineWidth = 2;
+  const slices = sliceGeometry(count);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.lineWidth = 1.5;
   for (let i = 0; i < count; i += 1) {
-    const angle = i * sliceAngle;
+    const angle = slices.start(i);
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(radius * Math.cos(angle), radius * Math.sin(angle));
@@ -1495,7 +1604,7 @@ function drawFullWheelImage(cx, cy, radius, count) {
 const POINTER_REF_RADIUS = 250; // arrow dimensions below are for a wheel of this radius and scale with it
 
 function drawPointers(cx, cy, radius) {
-  const pointerCount = pointerCountForCurrentSettings();
+  const pointerCount = wheelPointerCount();
   const k = radius / POINTER_REF_RADIUS;
   // "Girar las flechas" mode: the wheel stays still and the arrows travel around it
   const orbit = spinStyle() === 'arrows' ? state.rotation : 0;
@@ -1504,19 +1613,16 @@ function drawPointers(cx, cy, radius) {
     ctx.translate(cx, cy);
     ctx.rotate(angle + orbit);
     ctx.beginPath();
-    ctx.moveTo(radius - 2 * k, 0);
-    ctx.lineTo(radius + 24 * k, -14 * k);
-    ctx.lineTo(radius + 24 * k, 14 * k);
+    ctx.moveTo(radius - 13 * k, 0);
+    ctx.lineTo(radius + 16 * k, -12 * k);
+    ctx.quadraticCurveTo(radius + 26 * k, 0, radius + 16 * k, 12 * k);
     ctx.closePath();
-    ctx.fillStyle = '#fff';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
-    ctx.shadowBlur = 8 * k;
+    const metal = ctx.createLinearGradient(0, -12 * k, 0, 12 * k);
+    metal.addColorStop(0, '#ffffff');
+    metal.addColorStop(1, '#b9b5c8');
+    ctx.fillStyle = metal;
+    dropShadow(ctx, 'rgba(0, 0, 0, 0.65)', 6 * k, 2 * k);
     ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(1, 1.5 * k);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.stroke();
     ctx.restore();
   });
 }
@@ -1547,19 +1653,88 @@ function normalizeAngle(angle) {
   return ((angle % twoPi) + twoPi) % twoPi;
 }
 
+// --- What is on the wheel ---
+// A spin keeps its own copy of the slices, so that someone joining or leaving meanwhile does
+// not move them under the arrow. The winner is decided when it starts, and the wheel stays
+// still with the winner marked until the next spin or until the list changes.
+// result: { slots, pins, pointers, indices, done, released, after, afterPins }
+function currentResult() {
+  const r = state.result;
+  if (!r || r.released) return null;
+  if (r.done && r.after) {
+    const same = r.afterPins === state.pins && r.after.length === state.participants.length
+      && r.after.every((n, i) => n === state.participants[i]);
+    if (!same) r.released = true;
+  }
+  return r.released ? null : r;
+}
+function wheelSlots() {
+  const r = currentResult();
+  return r ? r.slots : state.participants;
+}
+function wheelPins() {
+  const r = currentResult();
+  return r ? r.pins : state.pins;
+}
+function wheelPointerCount() {
+  const r = currentResult();
+  return r ? r.pointers : pointerCountForCurrentSettings();
+}
+// Slices drawn as chosen. Next to a result only the chosen ones are marked, never whoever
+// happens to be under the arrow afterwards.
+function markedSlices() {
+  const r = currentResult();
+  if (r && r.done) return r.indices;
+  if (!state.animating && (state.result || els.winnerText.textContent)) return [];
+  return getSelectionForRotation(state.rotation, wheelPointerCount()).indices;
+}
+// Called once the outcome of a spin has been applied to the list
+function holdResult() {
+  const r = state.result;
+  if (!r) return;
+  r.done = true;
+  r.after = [...state.participants];
+  r.afterPins = state.pins;
+}
+
+// Where each slice starts, how wide it is and which one is at an angle. All slices are equal,
+// except on the prize wheel, where the width of a slice is its chance.
+function sliceGeometry(count) {
+  const full = Math.PI * 2;
+  const pins = wheelPins();
+  const slots = wheelSlots();
+  if (!pins || !count || count !== slots.length) {
+    const size = full / Math.max(1, count);
+    return { start: (i) => i * size, size: () => size, at: (angle) => Math.floor(angle / size) % Math.max(1, count) };
+  }
+  const sizes = slotShares(slots, pins).map((share) => share * full); // manual.js
+  const starts = [];
+  let end = 0;
+  sizes.forEach((size) => { starts.push(end); end += size; });
+  return {
+    start: (i) => starts[i],
+    size: (i) => sizes[i],
+    at: (angle) => {
+      const i = sizes.findIndex((size, k) => size > 0 && angle < starts[k] + size);
+      return i >= 0 ? i : sizes.findLastIndex((size) => size > 0); // rounding at the very end of the turn
+    },
+  };
+}
+
 function getSelectionForRotation(rotation, pointerCount) {
-  const count = state.participants.length;
+  const slots = wheelSlots();
+  const count = slots.length;
   if (count === 0) return { indices: [], names: [] };
-  const sliceAngle = (Math.PI * 2) / count;
+  const slices = sliceGeometry(count);
   const pointerAngles = getPointerAngles(pointerCount);
 
   const rawIndices = pointerAngles.map((angle) => {
     const wheelSpaceAngle = normalizeAngle(angle - effectiveRotation(rotation));
-    return Math.floor(wheelSpaceAngle / sliceAngle) % count;
+    return slices.at(wheelSpaceAngle);
   });
 
   const indices = [...new Set(rawIndices)];
-  const names = indices.map((i) => state.participants[i]);
+  const names = indices.map((i) => slots[i]);
   return { indices, names };
 }
 
@@ -1578,14 +1753,14 @@ function spinEasing(x) {
 // Time-based animation. requestAnimationFrame draws it smoothly while the
 // tab is visible; a Web Worker watchdog keeps stepping it (and finishes it on
 // time) when the browser stops delivering animation frames in the background.
-function runSpinAnimation({ startRotation, targetRotation, duration, sliceAngle, endKind, onDone }) {
+function runSpinAnimation({ startRotation, targetRotation, duration, endKind, onDone }) {
   const startTime = performance.now();
   let lastStep = 0;
   let finished = false;
   let watchdog = null;
   const wheel = activeWheel;
 
-  scheduleSpinSounds({ startRotation, targetRotation, duration, sliceAngle, endKind });
+  scheduleSpinSounds({ startRotation, targetRotation, duration, endKind });
   state.animating = true;
   els.spinStyleSelect.disabled = true; // changing the style mid-spin would change where it lands
 
@@ -1644,6 +1819,10 @@ function idleStep(wheel, dt) {
     wheel.idleRamp = 0;
     return;
   }
+  if (currentResult()) { // moving would put someone else under the arrow
+    wheel.idleRamp = 0;
+    return;
+  }
   wheel.idleRamp = Math.min(1, wheel.idleRamp + dt / 1.5);
   state.rotation += (idle.speed * wheel.idleRamp * dt * Math.PI) / 180;
   paintWheel();
@@ -1670,6 +1849,23 @@ function predictSpinEndKind(selection, settings) {
   return won >= settings.winnersCount || remaining.size === 0 ? 'final' : 'select';
 }
 
+// Where in its slice the first arrow stops (0..1). The other arrows are at fixed angles from it,
+// so the middle could leave one of them exactly between two people: this keeps all of them clear.
+function landingFraction(count, pointers) {
+  let best = 0.5;
+  let bestGap = -1;
+  for (let k = 0; k <= 40; k += 1) {
+    const x = 0.5 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 0.02; // from the middle outwards
+    let gap = 1;
+    for (let p = 0; p < pointers; p += 1) {
+      const at = (x + (p * count) / pointers) % 1;
+      gap = Math.min(gap, at, 1 - at);
+    }
+    if (gap > bestGap + 1e-6) { best = x; bestGap = gap; }
+  }
+  return best;
+}
+
 function spin() {
   if (!activeWheel.visible || state.spinning || state.participants.length === 0) return;
   if (extras && !extras.beforeSpin()) return;
@@ -1679,36 +1875,64 @@ function spin() {
   const settings = getSettings();
   const pointerCount = pointerCountForCurrentSettings();
   const count = state.participants.length;
-  const sliceAngle = (Math.PI * 2) / count;
+  state.result = { slots: [...state.participants], pins: state.pins && new Map(state.pins), pointers: pointerCount, indices: [], done: false };
+  const slices = sliceGeometry(count);
 
-  const anchorIndex = Math.floor(Math.random() * count);
-  const targetSliceCenter = anchorIndex * sliceAngle + sliceAngle / 2;
+  // A random point of the circle, so that a slice is as likely as it is wide
+  const point = Math.random() * Math.PI * 2;
+  const anchorIndex = slices.at(point);
+  const anchorStart = slices.start(anchorIndex);
+  const anchorSize = slices.size(anchorIndex);
+  let target = anchorStart + anchorSize * landingFraction(count, pointerCount);
+  if (state.pins) {
+    // Slices can be very wide here: stop at that point, away from the edges
+    const margin = Math.min(anchorSize / 2, Math.max(anchorSize * 0.1, 0.03));
+    target = Math.min(anchorStart + anchorSize - margin, Math.max(anchorStart + margin, point));
+    lockPrizes(true); // manual.js
+  }
   const extraSpins = 8 + Math.floor(Math.random() * 4);
 
   const startRotation = state.rotation;
-  // wheel mode: the wheel must end turned by -center; arrows mode: the arrow must end at +center
-  const desiredMod = normalizeAngle(spinStyle() === 'arrows' ? targetSliceCenter : -targetSliceCenter);
+  // wheel mode: the wheel must end turned by -target; arrows mode: the arrow must end at +target
+  const desiredMod = normalizeAngle(spinStyle() === 'arrows' ? target : -target);
   const currentMod = normalizeAngle(startRotation);
   const alignmentDelta = normalizeAngle(desiredMod - currentMod);
   const targetRotation = startRotation + alignmentDelta + extraSpins * Math.PI * 2;
 
   const duration = settings.spinDurationMs;
-  const endKind = predictSpinEndKind(getSelectionForRotation(targetRotation, pointerCount), settings);
-  const spinMessage = { t: 'spin', startRotation, targetRotation, duration, endKind };
+  const selection = getSelectionForRotation(targetRotation, pointerCount);
+  state.result.indices = selection.indices;
+  const { result } = state;
+  const endKind = predictSpinEndKind(selection, settings);
+  const spinMessage = { t: 'spin', result: packResult(), startRotation, targetRotation, duration, endKind };
   sendOverlay(activeWheel === manualWheel ? { manual: spinMessage } : spinMessage);
   runSpinAnimation({
     startRotation,
     targetRotation,
     duration,
-    sliceAngle,
     endKind,
-    onDone: () => onSpinComplete(getSelectionForRotation(state.rotation, pointerCount), settings),
+    onDone: () => {
+      if (state.result !== result) { state.spinning = false; return; } // the list was emptied meanwhile
+      onSpinComplete(selection, settings);
+      holdResult();
+      // A finished elimination shows who is left, not the last one eliminated
+      if (settings.mode === 'elimination' && state.spinning) result.released = true;
+      drawWheel();
+      queueOverlaySync();
+    },
   });
 }
 
+// Takes the chosen slices out of the list, which may have changed during the spin
 function removeIndices(indices) {
-  const indexSet = new Set(indices);
-  state.participants = state.participants.filter((_, i) => !indexSet.has(i));
+  const { slots } = state.result;
+  const gone = new Set();
+  indices.forEach((i) => {
+    let at = state.participants[i] === slots[i] && !gone.has(i) ? i : -1;
+    if (at < 0) at = state.participants.findIndex((n, k) => n === slots[i] && !gone.has(k));
+    if (at >= 0) gone.add(at);
+  });
+  state.participants = state.participants.filter((_, i) => !gone.has(i));
 }
 
 // The switch is read live: a spin that is already running must not chain into another one
@@ -1728,6 +1952,11 @@ function onSpinComplete(selection, settings) {
   state.spinning = false;
   const { indices, names } = selection;
   const uniqueRoundNames = [...new Set(names)];
+
+  if (state.pins) {
+    prizeWon(names[0], indices); // manual.js
+    return;
+  }
 
   if (settings.mode === 'normal') {
     els.winnerText.textContent = t('winner', { name: names[0] });
@@ -1814,6 +2043,7 @@ function onSpinComplete(selection, settings) {
 function resetParticipants() {
   bgTimers.clear(state.autoTimer);
   state.participants = [];
+  state.result = null;
   state.rotation = 0;
   state.eliminatedLog = [];
   state.winnersLog = [];
@@ -2497,16 +2727,16 @@ els.appearanceModal.addEventListener('click', (e) => {
 
 const THEME_ACCENT_COLORS = {
   // [accent, hover, text color on top of the accent]
-  red: ['#f15562', '#f47b85', '#ffffff'],
-  pink: ['#f155b0', '#f47bc2', '#ffffff'],
-  purple: ['#b055f1', '#c27bf4', '#ffffff'],
-  blue: ['#5596f1', '#7badf4', '#ffffff'],
-  cyan: ['#55caf1', '#7bd6f4', '#0b1a20'],
-  green: ['#55f196', '#7bf4ad', '#0b1f12'],
-  yellow: ['#f1d255', '#f4dc7b', '#1a1400'],
+  red: ['#e5483f', '#ee6d64', '#ffffff'],
+  pink: ['#e556a0', '#ee7bb6', '#ffffff'],
+  purple: ['#a262e0', '#b782ea', '#ffffff'],
+  blue: ['#4a8be0', '#70a5ea', '#ffffff'],
+  cyan: ['#3fb8d4', '#66c9e0', '#0b1a20'],
+  green: ['#45c480', '#6bd39a', '#0b1f12'],
+  yellow: ['#e8bd42', '#efcd6b', '#1a1400'],
   gray: ['#b2b2b2', '#c7c7c7', '#14101c'],
   black: ['#8c8c9c', '#a8a8b8', '#14101c'],
-  rainbow: ['#a863ee', '#bd88f2', '#ffffff'],
+  rainbow: ['#a262e0', '#b782ea', '#ffffff'],
 };
 
 const SUB_NEON_COLORS = {
@@ -3061,14 +3291,15 @@ function scheduleSound(ctx, kind, when, gainScale = 1) {
 }
 
 // Times (ms from the start of the spin) at which a slice boundary crosses an arrow
-function computeTickTimesMs({ startRotation, targetRotation, duration, sliceAngle }) {
+function computeTickTimesMs({ startRotation, targetRotation, duration }) {
+  const slices = sliceGeometry(wheelSlots().length);
   const times = [];
   const MIN_TICK_GAP_MS = 20;
   let lastIndex = null;
   let lastTickMs = -Infinity;
   for (let ms = 0; ms <= duration; ms += 2) {
     const rot = startRotation + (targetRotation - startRotation) * spinEasing(ms / duration);
-    const idx = Math.floor(normalizeAngle(-effectiveRotation(rot)) / sliceAngle);
+    const idx = slices.at(normalizeAngle(-effectiveRotation(rot)));
     if (lastIndex !== null && idx !== lastIndex && ms - lastTickMs >= MIN_TICK_GAP_MS) {
       times.push(ms);
       lastTickMs = ms;
@@ -3082,7 +3313,7 @@ function computeTickTimesMs({ startRotation, targetRotation, duration, sliceAngl
 // every tick and the end sound are computed up front and scheduled on the
 // audio clock. The audio thread plays them on time regardless of whether the
 // tab is in the background or the main thread is throttled.
-function scheduleSpinSounds({ startRotation, targetRotation, duration, sliceAngle, endKind }) {
+function scheduleSpinSounds({ startRotation, targetRotation, duration, endKind }) {
   if (IS_OVERLAY && !OVERLAY_SOUND) return;
   let ctx;
   try {
@@ -3093,7 +3324,7 @@ function scheduleSpinSounds({ startRotation, targetRotation, duration, sliceAngl
   loadSoundPack(state.soundPack); // no-op when already loaded
   const startPerf = performance.now();
 
-  const tickTimesMs = computeTickTimesMs({ startRotation, targetRotation, duration, sliceAngle });
+  const tickTimesMs = computeTickTimesMs({ startRotation, targetRotation, duration });
 
   const schedule = () => {
     try {
@@ -4463,9 +4694,18 @@ function toDataUrl(blobUrl) {
   return null;
 }
 
+// The result as sent to the overlays, which mark the same slices
+function packResult() {
+  currentResult(); // notices a list that has changed
+  const r = state.result;
+  return r && { slots: r.released ? [] : r.slots, pins: r.pins && [...r.pins], pointers: r.pointers, indices: r.indices, done: r.done, released: !!r.released };
+}
+const unpackResult = (r) => (r ? { ...r, pins: r.pins && new Map(r.pins) } : null);
+
 function overlaySnapshot() {
   const settings = {};
   OVERLAY_SETTING_KEYS.forEach((k) => { settings[k] = els[k].value; });
+  settings.modeSelect = getSettings().mode;
   return {
     t: 'state',
     participants: state.participants,
@@ -4473,6 +4713,8 @@ function overlaySnapshot() {
     subNames: [...state.subNames],
     eliminatedLog: state.eliminatedLog,
     winnersLog: state.winnersLog,
+    pins: state.pins && [...state.pins],
+    result: packResult(),
     rotation: state.rotation,
     idleSpin: els.idleSpinCheckbox.checked,
     idleSpeed: Number(els.idleSpinSpeed.value) || 6,
@@ -4628,11 +4870,14 @@ function applyOverlayState(m, keepRotation) {
   state.subNames = new Set(m.subNames);
   state.eliminatedLog = m.eliminatedLog;
   state.winnersLog = m.winnersLog;
+  state.pins = m.pins ? new Map(m.pins) : null;
+  state.result = unpackResult(m.result);
   overlayIdle.on = !!m.idleSpin;
   overlayIdle.speed = Number(m.idleSpeed) || 6;
   overlayIdle.hold = !!m.idleHold;
   // While the overlay idles on its own, do not snap it to the host's angle (it would jerk on every join)
-  if (!keepRotation && !(overlayIdle.on && overlayRotationSeen)) state.rotation = m.rotation;
+  // A result always takes it: the arrow has to be on the marked slice
+  if (currentResult() || (!keepRotation && !(overlayIdle.on && overlayRotationSeen))) state.rotation = m.rotation;
   overlayRotationSeen = true;
   state.colorPalette = m.colorPalette;
   if (m.subColors) state.subColors = m.subColors;
@@ -4680,6 +4925,7 @@ function handleOverlayMessage(message) {
     if (overlaySpinning) return;
     overlaySpinning = true;
     els.winnerText.textContent = '';
+    state.result = unpackResult(m.result);
     // If the overlay is idling, start from its own angle and land on the same slice as the host
     let { startRotation, targetRotation } = m;
     if (overlayIdle.on) {
@@ -4693,9 +4939,9 @@ function handleOverlayMessage(message) {
       targetRotation,
       duration: m.duration,
       endKind: m.endKind,
-      sliceAngle: (Math.PI * 2) / Math.max(1, state.participants.length),
       onDone: () => {
         overlaySpinning = false;
+        if (state.result) state.result.done = true;
         if (overlayPending) {
           const p = overlayPending;
           overlayPending = null;
@@ -4740,6 +4986,7 @@ function startOverlayClient() {
 loadStrings().then(async () => {
   els.colorPaletteSelect.value = state.colorPalette;
   applyThemeAccent(state.colorPalette);
+  applyWheelScale(els.wheelScaleSlider.value);
   if (IS_OVERLAY) {
     initOverlayMode();
   } else {
