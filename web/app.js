@@ -267,8 +267,10 @@ function createWheel(ids) {
       winnersLog: [],
       winnersBase: 0, // entries of winnersLog that come from the normal mode
       autoTimer: null,
-      // Prize wheel only: Map of prize -> % set by hand. null = every slot has the same chance
+      // Map of name -> % set by hand (chances.js). null = every slot has the same chance
       pins: null,
+      sparePins: new Map(), // what was typed, while the percentages are off
+      byUnit: true, // without a % of their own, someone with more slots gets more
       // What the wheel shows from the start of a spin until its list changes (see currentResult)
       result: null,
     },
@@ -282,6 +284,7 @@ const mainWheel = createWheel({
   participantList: 'participantList',
   eliminatedLogList: 'eliminatedLogList',
   winnersLogList: 'winnersLogList',
+  shareNote: 'shareNote',
 });
 const manualWheel = createWheel({
   wheelCanvas: 'mwCanvas',
@@ -291,9 +294,11 @@ const manualWheel = createWheel({
   participantList: 'mwList',
   eliminatedLogList: 'mwEliminatedList',
   winnersLogList: 'mwWinnersList',
+  shareNote: 'mwShareNote',
 });
 manualWheel.visible = false;
 manualWheel.state.pins = new Map();
+manualWheel.state.byUnit = false;
 const WHEELS = [mainWheel, manualWheel];
 let activeWheel = mainWheel;
 let ctx = mainWheel.ctx;
@@ -419,7 +424,7 @@ function t(key, vars = {}) {
 function getSettings() {
   return {
     spinDurationMs: Math.max(1, Number(els.spinDurationInput.value) || 4) * 1000,
-    mode: state.pins ? 'normal' : els.modeSelect.value, // the prize wheel gives one prize per spin
+    mode: activeWheel === manualWheel ? 'normal' : els.modeSelect.value, // the prize wheel gives one prize per spin
     eliminationSubMode: els.eliminationSubMode.value,
     eliminationArrowCount: Math.max(2, Number(els.eliminationArrowCount.value) || 2),
     eliminationFinalWinnersCount: Math.max(1, Number(els.eliminationFinalWinnersCount.value) || 1),
@@ -593,8 +598,14 @@ function renderParticipants() {
     saveState();
     return;
   }
+  keepShareEdit(renderPeople); // chances.js
+  saveState();
+}
+
+function renderPeople() {
   els.participantCount.textContent = t('slotsCount', { n: state.participants.length });
   els.participantList.innerHTML = '';
+  els.shareNote.textContent = '';
   if (state.participants.length === 0) {
     if (!IS_OVERLAY) {
       const li = document.createElement('li');
@@ -602,7 +613,6 @@ function renderParticipants() {
       li.textContent = t('empty');
       els.participantList.appendChild(li);
     }
-    saveState();
     return;
   }
 
@@ -611,6 +621,7 @@ function renderParticipants() {
   // and can be won/eliminated independently.
   const counts = new Map();
   state.participants.forEach((name) => counts.set(name, (counts.get(name) || 0) + 1));
+  const shares = state.pins && IS_OVERLAY ? displayShares() : null;
 
   [...state.recentOrder].reverse().forEach((name) => {
     const count = counts.get(name);
@@ -643,6 +654,13 @@ function renderParticipants() {
       nameWrap.appendChild(badge);
     }
     li.appendChild(nameWrap);
+    if (shares) {
+      const share = document.createElement('span');
+      share.textContent = `${shares.get(name)} %`;
+      li.appendChild(share);
+    } else if (state.pins) {
+      li.appendChild(shareField(name, counts.size < 2));
+    }
 
     const actions = document.createElement('span');
     actions.className = 'actions';
@@ -672,7 +690,13 @@ function renderParticipants() {
     li.appendChild(actions);
     els.participantList.appendChild(li);
   });
-  saveState();
+  if (state.pins && !shares) paintShares();
+}
+
+// Someone who is gone for good does not keep a percentage for when they come back
+function forgetShare(name) {
+  if (state.participants.includes(name) || state.eliminatedLog.includes(name)) return;
+  [state.pins, state.sparePins].forEach((pins) => { if (pins) pins.delete(name); });
 }
 
 // Marks/unmarks a participant as sub (applies to all of their slots on the wheel)
@@ -695,6 +719,7 @@ function removeParticipantByName(name) {
   if (index === -1) return;
   state.participants.splice(index, 1);
   if (!state.participants.includes(name)) state.subNames.delete(name);
+  forgetShare(name);
   renderParticipants();
   drawWheel();
 }
@@ -753,7 +778,7 @@ function flushParticipantsRender() {
 }
 
 // Manual add: allows duplicates on purpose, so sub-bonus extra entries work
-function addManualParticipant(name, isSub, tier) {
+function addManualParticipant(name, isSub, tier, share = '') {
   if (!name) return;
   if (isSub) state.subNames.add(name);
   const settings = getSettings();
@@ -764,6 +789,7 @@ function addManualParticipant(name, isSub, tier) {
   for (let i = 0; i < copies; i += 1) {
     state.participants.push(name);
   }
+  if (state.pins && share !== '') addShare(name, Number(share));
   renderParticipants();
   drawWheel();
 }
@@ -1640,10 +1666,14 @@ function effectiveRotation(rotation) {
 function wheelDrawRotation() {
   return spinStyle() === 'arrows' ? 0 : state.rotation;
 }
+// Evenly spaced, except in a spin with percentages: there each arrow slides to its own slice
 function getPointerAngles(n) {
+  const r = currentResult();
+  const own = r && r.angles && r.angles.length === n ? r.angles : null;
   const angles = [];
   for (let p = 0; p < n; p += 1) {
-    angles.push((p * Math.PI * 2) / n);
+    const even = (p * Math.PI * 2) / n;
+    angles.push(own ? even + (own[p] - even) * (r.slide ?? 1) : even);
   }
   return angles;
 }
@@ -1657,7 +1687,7 @@ function normalizeAngle(angle) {
 // A spin keeps its own copy of the slices, so that someone joining or leaving meanwhile does
 // not move them under the arrow. The winner is decided when it starts, and the wheel stays
 // still with the winner marked until the next spin or until the list changes.
-// result: { slots, pins, pointers, indices, done, released, after, afterPins }
+// result: { slots, pins, pointers, angles, slide, indices, done, released, after, afterPins }
 function currentResult() {
   const r = state.result;
   if (!r || r.released) return null;
@@ -1698,7 +1728,7 @@ function holdResult() {
 }
 
 // Where each slice starts, how wide it is and which one is at an angle. All slices are equal,
-// except on the prize wheel, where the width of a slice is its chance.
+// except with percentages, where the width of a slice is its chance.
 function sliceGeometry(count) {
   const full = Math.PI * 2;
   const pins = wheelPins();
@@ -1707,7 +1737,7 @@ function sliceGeometry(count) {
     const size = full / Math.max(1, count);
     return { start: (i) => i * size, size: () => size, at: (angle) => Math.floor(angle / size) % Math.max(1, count) };
   }
-  const sizes = slotShares(slots, pins).map((share) => share * full); // manual.js
+  const sizes = slotShares(slots, pins).map((share) => share * full); // chances.js
   const starts = [];
   let end = 0;
   sizes.forEach((size) => { starts.push(end); end += size; });
@@ -1762,6 +1792,7 @@ function runSpinAnimation({ startRotation, targetRotation, duration, endKind, on
 
   scheduleSpinSounds({ startRotation, targetRotation, duration, endKind });
   state.animating = true;
+  if (wheel === mainWheel) document.body.classList.add('spinning');
   els.spinStyleSelect.disabled = true; // changing the style mid-spin would change where it lands
 
   const step = bindWheel(() => {
@@ -1770,11 +1801,13 @@ function runSpinAnimation({ startRotation, targetRotation, duration, endKind, on
     lastStep = now;
     const progress = Math.min((now - startTime) / duration, 1);
     state.rotation = startRotation + (targetRotation - startRotation) * spinEasing(progress);
+    if (state.result) state.result.slide = Math.min(1, progress * 4);
     if (wheel.visible) paintWheel();
 
     if (progress >= 1) {
       finished = true;
       state.animating = false;
+      if (wheel === mainWheel) document.body.classList.remove('spinning');
       wheel.idleResumeAt = performance.now() + 2500; // the result stays still for a moment
       els.spinStyleSelect.disabled = WHEELS.some((w) => w.state.animating);
       bgTimers.clear(watchdog);
@@ -1884,12 +1917,14 @@ function spin() {
   const anchorStart = slices.start(anchorIndex);
   const anchorSize = slices.size(anchorIndex);
   let target = anchorStart + anchorSize * landingFraction(count, pointerCount);
+  let picks = null;
   if (state.pins) {
-    // Slices can be very wide here: stop at that point, away from the edges
-    const margin = Math.min(anchorSize / 2, Math.max(anchorSize * 0.1, 0.03));
-    target = Math.min(anchorStart + anchorSize - margin, Math.max(anchorStart + margin, point));
-    lockPrizes(true); // manual.js
+    picks = pickByChance(slices, pointerCount); // chances.js
+    [target] = picks.targets;
+    state.result.pointers = picks.indices.length;
+    state.result.angles = picks.targets.map((angle) => normalizeAngle(angle - target));
   }
+  if (activeWheel === manualWheel) lockPrizes(true); // manual.js
   const extraSpins = 8 + Math.floor(Math.random() * 4);
 
   const startRotation = state.rotation;
@@ -1900,7 +1935,9 @@ function spin() {
   const targetRotation = startRotation + alignmentDelta + extraSpins * Math.PI * 2;
 
   const duration = settings.spinDurationMs;
-  const selection = getSelectionForRotation(targetRotation, pointerCount);
+  const selection = picks
+    ? { indices: picks.indices, names: picks.indices.map((i) => state.result.slots[i]) }
+    : getSelectionForRotation(targetRotation, pointerCount);
   state.result.indices = selection.indices;
   const { result } = state;
   const endKind = predictSpinEndKind(selection, settings);
@@ -1953,7 +1990,7 @@ function onSpinComplete(selection, settings) {
   const { indices, names } = selection;
   const uniqueRoundNames = [...new Set(names)];
 
-  if (state.pins) {
+  if (activeWheel === manualWheel) {
     prizeWon(names[0], indices); // manual.js
     return;
   }
@@ -2049,6 +2086,10 @@ function resetParticipants() {
   state.winnersLog = [];
   state.winnersBase = 0;
   state.subNames.clear();
+  if (activeWheel === mainWheel) {
+    if (state.pins) state.pins = new Map();
+    state.sparePins = new Map();
+  }
   state.spinning = false;
   els.winnerText.textContent = '';
   els.modeStatus.textContent = '';
@@ -2170,7 +2211,9 @@ function hasParticipant(name) {
 function removeAllByName(name) {
   const lower = name.toLowerCase();
   if (!hasParticipant(name)) return false;
+  const gone = state.participants.filter((n) => n.toLowerCase() === lower);
   state.participants = state.participants.filter((n) => n.toLowerCase() !== lower);
+  gone.forEach(forgetShare);
   [...state.subNames].forEach((n) => { if (n.toLowerCase() === lower) state.subNames.delete(n); });
   renderParticipants();
   drawWheel();
@@ -2679,13 +2722,17 @@ els.manualAddBtn.addEventListener('click', () => {
   if (!name) return;
   const isSub = els.manualSubCheckbox.checked;
   const tier = Number(els.manualSubTier.value);
-  addManualParticipant(name, isSub, tier);
+  const shareInput = document.getElementById('manualShareInput');
+  addManualParticipant(name, isSub, tier, shareInput.value);
   els.manualNameInput.value = '';
+  shareInput.value = '';
 });
 
-els.manualNameInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') els.manualAddBtn.click();
-});
+[els.manualNameInput, document.getElementById('manualShareInput')].forEach((el) => el.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  els.manualAddBtn.click();
+  els.manualNameInput.focus();
+}));
 
 els.shuffleBtn.addEventListener('click', shuffleParticipants);
 
@@ -3048,6 +3095,7 @@ function replaceParticipants(lines) {
   [...state.subNames].forEach((name) => {
     if (!stillPresent.has(name)) state.subNames.delete(name);
   });
+  chancePins().forEach(([name]) => forgetShare(name));
   renderParticipants();
   drawWheel();
 }
@@ -3387,6 +3435,8 @@ function saveState() {
       eliminatedLog: state.eliminatedLog,
       winnersLog: state.winnersLog,
       winnersBase: state.winnersBase,
+      chances: !!state.pins,
+      pins: chancePins(),
       spinDuration: els.spinDurationInput.value,
       spinStyle: els.spinStyleSelect.value,
       mode: els.modeSelect.value,
@@ -3444,6 +3494,8 @@ async function applySavedState() {
   state.eliminatedLog = Array.isArray(data.eliminatedLog) ? data.eliminatedLog : [];
   state.winnersLog = Array.isArray(data.winnersLog) ? data.winnersLog : [];
   state.winnersBase = Math.min(Number(data.winnersBase) || 0, state.winnersLog.length);
+
+  setChances(data.chances === true, readPins(data.pins));
 
   if (data.spinDuration != null) els.spinDurationInput.value = data.spinDuration;
   if (data.spinStyle === 'wheel' || data.spinStyle === 'arrows') els.spinStyleSelect.value = data.spinStyle;
@@ -4698,7 +4750,7 @@ function toDataUrl(blobUrl) {
 function packResult() {
   currentResult(); // notices a list that has changed
   const r = state.result;
-  return r && { slots: r.released ? [] : r.slots, pins: r.pins && [...r.pins], pointers: r.pointers, indices: r.indices, done: r.done, released: !!r.released };
+  return r && { slots: r.released ? [] : r.slots, pins: r.pins && [...r.pins], pointers: r.pointers, angles: r.angles, indices: r.indices, done: r.done, released: !!r.released };
 }
 const unpackResult = (r) => (r ? { ...r, pins: r.pins && new Map(r.pins) } : null);
 
@@ -4714,6 +4766,7 @@ function overlaySnapshot() {
     eliminatedLog: state.eliminatedLog,
     winnersLog: state.winnersLog,
     pins: state.pins && [...state.pins],
+    byUnit: state.byUnit,
     result: packResult(),
     rotation: state.rotation,
     idleSpin: els.idleSpinCheckbox.checked,
@@ -4871,6 +4924,7 @@ function applyOverlayState(m, keepRotation) {
   state.eliminatedLog = m.eliminatedLog;
   state.winnersLog = m.winnersLog;
   state.pins = m.pins ? new Map(m.pins) : null;
+  state.byUnit = m.byUnit !== false;
   state.result = unpackResult(m.result);
   overlayIdle.on = !!m.idleSpin;
   overlayIdle.speed = Number(m.idleSpeed) || 6;

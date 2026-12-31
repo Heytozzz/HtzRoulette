@@ -1856,17 +1856,15 @@ body.custom-layout .confirm-box { position: static; flex-wrap: wrap; }
 body.dual .manual-zone { display: contents; }
 body.dual .wheel-title { display: block; margin: 0; font: 800 18px/1.2 var(--display); }
 .manual-list { position: relative; min-height: 0; }
-.manual-actions { flex-wrap: wrap; }
-.manual-actions button { flex: 1 1 auto; padding: 6px 4px; font-size: 13px; white-space: nowrap; }
 #mwList { scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
 #mwList::-webkit-scrollbar { display: block; width: 6px; }
 /* Prizes: name, chance, one more unit, remove. A chance set by hand stands out from the calculated ones */
 #mwList li:not(.empty-row) { grid-template-columns: minmax(0, 1fr) 76px 28px 28px; }
 .prize-share { width: 64px; padding: 4px 6px; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
 .prize-share::-webkit-inner-spin-button, .prize-share::-webkit-outer-spin-button { appearance: none; margin: 0; }
-#mwList .share { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 13px; }
-#mwList .prize-share { width: 60px; height: 26px; font-size: 13px; color: var(--muted); }
-#mwList .prize-share.pinned { color: var(--text); font-weight: 700; border-color: var(--accent); }
+:is(#participantList, #mwList) .share { display: flex; align-items: center; gap: 3px; color: var(--muted); font-size: 13px; }
+:is(#participantList, #mwList) .prize-share { width: 60px; height: 26px; font-size: 13px; color: var(--muted); }
+:is(#participantList, #mwList) .prize-share.pinned { color: var(--text); font-weight: 700; border-color: var(--accent); }
 .share-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .share-note:empty { display: none; }
 .manual-list .participants[inert] { opacity: 0.6; }
@@ -1874,10 +1872,10 @@ body.dual .wheel-title { display: block; margin: 0; font: 800 18px/1.2 var(--dis
 body.dual:not(.custom-layout) main {
   max-width: 1840px;
   grid-template-columns: 270px minmax(0, 1fr) minmax(0, 1fr) 330px;
-  grid-template-rows: minmax(0, 1fr) 170px auto;
+  grid-template-rows: minmax(0, 1fr) 128px auto;
   grid-template-areas: "list wheel mwheel mlist" "logs wheel mwheel mlogs" "opts opts opts opts";
 }
-body.dual:not(.custom-layout) header { width: min(100% - 40px, 1800px); }
+body.dual:not(.custom-layout) :is(header, .wheel-bar) { width: min(100% - 40px, 1800px); }
 body.dual .left-column { grid-area: list; }
 body.dual .wheel-section { grid-area: wheel; }
 body.dual .right-column { grid-area: logs; }
@@ -1929,4 +1927,44 @@ body.dual.custom-layout .manual-zone #mwCanvas { max-width: 100%; height: auto; 
 body.dual.custom-layout .left-column + .wheel-section .wheel-title { display: none; }
 @media (max-width: 1240px) {
   body.dual:not(.custom-layout) .right-column :is(.eliminated-panel, .logs-box, ul) { flex: none; }
+}
+
+/* ==========================================================================
+   Open wheels: a tab for each one, between the header and the page
+   ========================================================================== */
+.wheel-bar { display: flex; align-items: center; gap: 8px; width: min(100% - 40px, 1240px); margin: 12px auto 0; }
+.wheel-bar > .sw { margin-left: auto; flex: none; }
+.wheel-tabs { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; }
+.wheel-tabs::-webkit-scrollbar { display: none; }
+.wheel-tab { flex: none; display: flex; align-items: center; max-width: 220px; border-radius: 14px; background: var(--chip); border: 1px solid var(--glass-edge); }
+.wheel-tab:hover { background: var(--accent-soft); }
+.wheel-tab.on { background: var(--accent-soft); border-color: var(--accent); }
+.wheel-tab button { border: 0; background: none; color: var(--muted); font-size: 13px; }
+.wheel-tab-go { display: flex; align-items: baseline; gap: 7px; min-width: 0; padding: 7px 12px; }
+.wheel-tab.on .wheel-tab-go { color: var(--text); font-weight: 700; }
+.wheel-tab-go small { color: var(--muted); font: 500 12px var(--body); }
+.wheel-tab-close { flex: none; width: 26px; height: 26px; padding: 0; margin: 0 4px 0 -6px; border-radius: 9px; line-height: 1; }
+.wheel-tab-close:hover { color: var(--text); }
+.wheel-add { flex: none; padding: 7px 12px; font-size: 13px; color: var(--muted); background: transparent; border: 1px dashed var(--glass-edge); border-radius: 14px; white-space: nowrap; }
+.wheel-add:hover { color: var(--text); border-color: var(--accent); }
+/* Changing wheels waits until the one on screen stops */
+body.spinning :is(.wheel-tabs, .wheel-add) { opacity: 0.5; }
+body.presenting .wheel-bar, body.overlay-mode .wheel-bar { display: none; }
+
+/* Percentages on the main wheel: the list needs room for one more column */
+.chance-rule { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+body.chances #participantList li:not(.empty-row) { grid-template-columns: minmax(0, 1fr) 76px 28px 28px 28px; }
+.participants h2 .mini-btn + .mini-btn { margin-left: 4px; }
+#mwMenuBtn { background: var(--chip); border-color: var(--glass-edge); }
+.add-participant > .sw { align-self: flex-start; }
+.manual-list .draws-menu { top: 48px; right: 18px; }
+@media (min-width: 901px) {
+  body.chances:not(.dual, .presenting, .custom-layout) main { grid-template-columns: 340px minmax(0, 1fr) 240px; }
+}
+@media (min-width: 1241px) {
+  body.dual.chances:not(.presenting, .custom-layout) main { grid-template-columns: 330px minmax(0, 1fr) minmax(0, 1fr) 330px; }
+}
+@media (max-width: 900px) {
+  .wheel-bar { width: calc(100% - 24px); flex-wrap: wrap; }
+  .wheel-tabs { flex: 1 1 100%; }
 }

@@ -1,98 +1,10 @@
-// Second wheel, with prizes: each one has its own chance (%). It has its own list, logs and
-// spin, and shares the look and spin options with the main wheel. app.js holds both wheels
-// (mainWheel, manualWheel) and calls initManualWheel() once the saved state has been applied.
+// Second wheel, with prizes: each one has its own chance (%), worked out in chances.js. It has
+// its own list, logs and spin, and shares the look and spin options with the main wheel. app.js
+// holds both wheels (mainWheel, manualWheel) and calls initManualWheel() once the saved state
+// has been applied.
 const MANUAL_WHEEL_KEY = 'htz_manual_wheel';
 
-// --- Chances ---
-// state.pins holds only the percentages set by hand; the rest is worked out here, so the
-// total is always 100 and a prize that comes back finds everything as it was.
-function prizeShares(slots = state.participants, pins = state.pins) {
-  const names = [...new Set(slots)];
-  const auto = names.filter((n) => !pins.has(n));
-  const sum = names.reduce((total, n) => total + (pins.get(n) || 0), 0);
-  let autoShare = 0;
-  let scale = 1;
-  if (auto.length) {
-    // With no room left for the calculated ones, each gets an even part and the others shrink
-    const fits = sum < 100 - 1e-6;
-    autoShare = fits ? (100 - sum) / auto.length : 100 / names.length;
-    if (!fits) scale = (100 - autoShare * auto.length) / sum;
-  } else if (sum > 0) {
-    scale = 100 / sum;
-  }
-  const even = !auto.length && !sum;
-  return new Map(names.map((n) => [n, even ? 100 / names.length : (pins.has(n) ? pins.get(n) * scale : autoShare)]));
-}
-
-// Part of the circle (0..1) of each slice. The units of a prize share its chance.
-function slotShares(slots, pins) {
-  const shares = prizeShares(slots, pins);
-  const units = new Map();
-  slots.forEach((n) => units.set(n, (units.get(n) || 0) + 1));
-  return slots.map((n) => shares.get(n) / units.get(n) / 100);
-}
-
-// Sets one percentage and makes the others fit in what is left
-function setPrizeShare(name, value) {
-  const shares = prizeShares();
-  const others = [...shares.keys()].filter((n) => n !== name);
-  if (!others.length) return; // a single prize always has 100 %
-  const share = Math.round(Math.min(100, Math.max(0, value)) * 100) / 100;
-  const rest = 100 - share;
-  const pins = new Map(state.pins);
-  const pinned = others.filter((n) => pins.has(n));
-  pinned.forEach((n) => pins.set(n, shares.get(n))); // from what is on screen
-  const pinnedSum = pinned.reduce((total, n) => total + pins.get(n), 0);
-  if (rest === 0) {
-    others.forEach((n) => pins.set(n, 0));
-  } else if (pinned.length === others.length || pinnedSum >= rest) {
-    const total = others.reduce((sum, n) => sum + shares.get(n), 0);
-    if (total > 1e-6) pinned.forEach((n) => pins.set(n, (pins.get(n) * rest) / total));
-    else others.forEach((n) => pins.delete(n));
-  }
-  pins.set(name, share);
-  state.pins = pins;
-}
-
-// Percentage typed together with a new prize. While the list is being filled in, what was typed
-// for the others is kept, even if it does not reach 100 yet
-function addShare(name, value) {
-  const others = [...new Set(state.participants)].filter((n) => n !== name);
-  const typed = others.reduce((total, n) => total + (state.pins.get(n) || 0), 0);
-  const allTyped = others.every((n) => state.pins.has(n));
-  if (allTyped && value >= 0 && typed + value <= 100) state.pins.set(name, value);
-  else setPrizeShare(name, value);
-}
-
-// Two decimals that still add up to 100 (33.34 + 33.33 + 33.33)
-function displayShares() {
-  const rows = [...prizeShares()].map(([name, share]) => {
-    const cents = Math.floor(share * 100 + 1e-6);
-    return { name, cents, left: share * 100 - cents };
-  });
-  let missing = Math.round(10000 - rows.reduce((total, r) => total + r.cents, 0));
-  if (rows.length) [...rows].sort((a, b) => b.left - a.left).forEach((r) => { if (missing > 0) { r.cents += 1; missing -= 1; } });
-  return new Map(rows.map((r) => [r.name, String(r.cents / 100)]));
-}
-
 // --- List ---
-let shareEdit = null; // { name, pins } while a percentage is being typed: pins from before
-
-function paintShares() {
-  const shown = displayShares();
-  const names = [...shown.keys()];
-  const sum = Math.round(names.reduce((total, n) => total + (state.pins.get(n) || 0), 0) * 100) / 100;
-  const adjusted = names.length > 1 && names.every((n) => state.pins.has(n)) && sum !== 100;
-  document.getElementById('mwShareNote').textContent = adjusted ? t('prizeShareNote', { n: sum }) : '';
-  els.participantList.querySelectorAll('.prize-share').forEach((input) => {
-    const { name } = input.dataset;
-    const pinned = state.pins.has(name);
-    input.classList.toggle('pinned', pinned);
-    input.title = t(pinned ? 'prizeSharePinned' : 'prizeShareAuto');
-    if (!shareEdit || shareEdit.name !== name) input.value = shown.get(name);
-  });
-}
-
 function renderPrizes() {
   const list = els.participantList;
   const units = new Map();
@@ -126,33 +38,7 @@ function renderPrizes() {
     wrap.append(label);
     if (units.get(name) > 1) wrap.append(el('span', 'count-badge', `×${units.get(name)}`));
 
-    const share = el('label', 'share');
-    const input = el('input', 'prize-share');
-    Object.assign(input, { type: 'number', min: 0, max: 100, step: 'any', disabled: units.size < 2 });
-    input.dataset.name = name;
-    input.setAttribute('aria-label', t('prizeShareLabel', { name }));
-    input.addEventListener('focus', bindWheel(() => { shareEdit = { name, pins: state.pins }; input.select(); }));
-    // Every keystroke starts from the values before the edit: typing 5 on the way to 50 leaves no trace
-    input.addEventListener('input', bindWheel(() => {
-      if (!shareEdit || input.validity.badInput) return;
-      state.pins = new Map(shareEdit.pins);
-      if (input.value === '') state.pins.delete(name);
-      else setPrizeShare(name, Number(input.value));
-      paintShares();
-      drawWheel();
-      saveState();
-    }));
-    input.addEventListener('blur', bindWheel(() => { shareEdit = null; paintShares(); }));
-    input.addEventListener('keydown', bindWheel((e) => {
-      if (e.key === 'Enter') input.blur();
-      if (e.key !== 'Escape' || !shareEdit) return;
-      e.stopPropagation();
-      state.pins = shareEdit.pins;
-      input.blur();
-      drawWheel();
-      saveState();
-    }));
-    share.append(input, '%');
+    const share = shareField(name, units.size < 2);
 
     const actions = el('span', 'actions');
     actions.append(
@@ -223,9 +109,7 @@ function initManualWheel() {
     const s = manualWheel.state;
     s.participants = names(data.participants);
     s.recentOrder = names(data.recentOrder);
-    s.pins = new Map((Array.isArray(data.pins) ? data.pins : []).filter((p) => (
-      Array.isArray(p) && typeof p[0] === 'string' && Number.isFinite(p[1]) && p[1] >= 0 && p[1] <= 100
-    )));
+    s.pins = readPins(data.pins);
     $('mwAutoRemove').checked = data.autoRemove === true;
     s.eliminatedLog = names(data.eliminatedLog);
     s.winnersLog = names(data.winnersLog);
@@ -273,19 +157,6 @@ function initManualWheel() {
     replace(t('manualEmptied'), [], new Map());
   }
 
-  function even() {
-    if (state.animating || !state.pins.size) return;
-    const before = state.pins;
-    state.pins = new Map();
-    render();
-    draws.offerUndo(t('prizeEvened'), bindWheel(() => {
-      if (state.animating) return false;
-      state.pins = before;
-      render();
-      return true;
-    }));
-  }
-
   function add() {
     const name = $('mwNameInput').value.trim();
     if (!name || state.animating) return;
@@ -303,10 +174,18 @@ function initManualWheel() {
   $('mwAddBtn').addEventListener('click', run(add));
   [$('mwNameInput'), $('mwShareInput')].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('mwAddBtn').click(); }));
   $('mwAutoRemove').addEventListener('change', saveManualWheel);
-  $('mwEvenBtn').addEventListener('click', run(even));
+  $('mwEvenBtn').addEventListener('click', run(evenShares));
   $('mwShuffleBtn').addEventListener('click', run(() => { if (!state.animating) shuffleParticipants(); }));
   $('mwRestartBtn').addEventListener('click', run(restart));
   $('mwEmptyBtn').addEventListener('click', run(empty));
+
+  const toggleMenu = (open) => {
+    $('mwMenu').hidden = !open;
+    $('mwMenuBtn').setAttribute('aria-expanded', String(open));
+  };
+  $('mwMenuBtn').addEventListener('click', () => toggleMenu($('mwMenu').hidden));
+  document.addEventListener('click', (e) => { if (!$('mwMenuBtn').contains(e.target)) toggleMenu(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleMenu(false); });
 
   load();
   show(manualWheel.visible);
