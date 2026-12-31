@@ -23,7 +23,7 @@
   const CLIENT_ID_KEY = 'htz_twitch_client_id';
   const CLIENT_SECRET_KEY = 'htz_twitch_client_secret';
   // Fields of the saved state that belong to "participants" (not to the configuration)
-  const PARTICIPANT_FIELDS = ['participants', 'recentOrder', 'subNames', 'eliminatedLog', 'winnersLog', 'winnersBase', 'platforms'];
+  const PARTICIPANT_FIELDS = ['participants', 'recentOrder', 'subNames', 'eliminatedLog', 'winnersLog', 'winnersBase', 'platforms', 'chances', 'pins'];
 
   const $ = (id) => document.getElementById(id);
   const els = {
@@ -300,6 +300,7 @@
       PARTICIPANT_FIELDS.forEach((f) => { if (f in current) merged[f] = current[f]; });
       storage[STATE_KEY] = merged;
     }
+    if (draws) draws.leave();
     Object.keys(storage).forEach((key) => localStorage.setItem(key, JSON.stringify(storage[key])));
     if (clean.channel !== undefined) localStorage.setItem(CHANNEL_KEY, clean.channel);
     if (clean.credentials) {

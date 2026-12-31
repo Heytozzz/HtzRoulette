@@ -126,7 +126,7 @@ function initExtras() {
     clearArmed = setTimeout(disarm, 4000);
   });
 
-  api.isExcluded = (name) => rules.exclude && !state.pins && pastWinners.has(name.toLowerCase());
+  api.isExcluded = (name) => rules.exclude && activeWheel === mainWheel && pastWinners.has(name.toLowerCase());
 
   // Runs before each spin; false cancels it
   api.beforeSpin = () => {
@@ -153,7 +153,22 @@ function initExtras() {
     waiting = null;
     $('confirmBox').hidden = true;
   }
-  const missing = () => waiting.names.filter((n) => !waiting.confirmed.some((c) => same(c, n)));
+  // Changing wheels does not cancel it: it waits with its wheel, and the chat can still answer
+  const parked = new Map();
+  api.parkConfirm = (id) => {
+    if (waiting) parked.set(id, waiting);
+    closeConfirm();
+  };
+  api.resumeConfirm = (id) => {
+    if (!parked.has(id)) return;
+    waiting = parked.get(id);
+    parked.delete(id);
+    waiting.timer = setInterval(() => paintConfirm(), 500);
+    $('confirmBox').hidden = false;
+    paintConfirm();
+  };
+  const missingIn = (w) => w.names.filter((n) => !w.confirmed.some((c) => same(c, n)));
+  const missing = () => missingIn(waiting);
   function paintConfirm(message) {
     const left = missing();
     const secs = Math.max(0, Math.ceil((waiting.deadline - Date.now()) / 1000));
@@ -183,12 +198,13 @@ function initExtras() {
     paintConfirm();
   };
   api.chatMessage = (who, text) => {
-    if (!waiting) return;
-    const name = missing().find((n) => same(n, who.displayName) || same(n, who.login));
-    const platform = name && state.participantPlatform.get(name.toLowerCase());
-    if (!name || (platform && platform !== who.platform)) return;
-    waiting.confirmed.push(name);
-    paintConfirm(`✓ ${name}: «${text.slice(0, 60)}»`);
+    [waiting, ...parked.values()].forEach((w) => {
+      const name = w && missingIn(w).find((n) => same(n, who.displayName) || same(n, who.login));
+      const platform = name && state.participantPlatform.get(name.toLowerCase());
+      if (!name || (platform && platform !== who.platform)) return;
+      w.confirmed.push(name);
+      if (w === waiting) paintConfirm(`✓ ${name}: «${text.slice(0, 60)}»`);
+    });
   };
   $('confirmYes').addEventListener('click', () => { waiting.confirmed = [...waiting.names]; paintConfirm(); });
 

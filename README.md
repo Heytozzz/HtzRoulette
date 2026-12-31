@@ -52,15 +52,23 @@ Diferencias con la versión de escritorio:
 - No hay carpeta `themes/` en disco: los temas (fondo + imágenes de la ruleta) se crean y se guardan directamente desde la app, en el propio navegador (IndexedDB). No se suben a ningún servidor y solo están disponibles en ese navegador/dispositivo.
 - Todo lo demás (modos de ruleta, sub bonus, exportar/importar, paletas, aceptar/detener ingresos) funciona igual que en la app de escritorio.
 
-### Sorteos guardados (versión web)
+### Varias ruletas y sorteos guardados (versión web)
 
-Encima de la lista de participantes puedes guardar el sorteo actual con un nombre y cambiar entre los que tengas guardados. Cada sorteo guarda sus participantes, subs, eliminados, ganadores y las opciones de los grupos "Sorteo" y "Subs". Un punto (●) indica que hay cambios sin guardar; al cambiar de sorteo se pregunta si quieres guardarlos o descartarlos. Se guardan en el navegador y se incluyen en el respaldo.
+Encima de la ruleta hay una pestaña por cada ruleta abierta. **+ Nueva ruleta** abre otra, y al cambiar de pestaña cada una conserva por su cuenta participantes, subs, porcentajes, eliminados, ganadores, resultado y opciones de los grupos "Sorteo" y "Subs". No hace falta guardar para cambiar, y el progreso sigue ahí al recargar la página. No se puede cambiar mientras la ruleta gira. Quien entra desde el chat va a la ruleta que está en pantalla, que es también la que muestran los overlays.
+
+Cerrar una pestaña (×) no borra nada: la ruleta sigue en el selector de encima de la lista, salvo que estuviera vacía. Para borrarla: ⋯ → **Borrar sorteo**.
+
+**Guardar** marca un punto al que volver con **Reiniciar sorteo**. Un punto (●) indica cambios desde el último guardado. Todo queda en el navegador y se incluye en el respaldo.
 
 **Reiniciar sorteo** vuelve al último guardado y devuelve a la ruleta a eliminados y ganadores. **Vaciar lista** quita a todos. Las dos acciones se pueden deshacer durante unos segundos. El botón ↩ junto a cada eliminado lo devuelve al sorteo. Desde el chat, `!htz guardar sorteo <nombre>` y `!htz cargar sorteo <nombre>` usan los mismos sorteos.
 
-### Dos ruletas a la vez (versión web)
+### Porcentajes (versión web)
 
-El interruptor **Dos ruletas**, en la cabecera, muestra una segunda ruleta junto a la del chat:
+El interruptor **Porcentajes**, en el grupo "Sorteo", da a cada participante su probabilidad de salir en el giro. Está apagado por defecto y cada ruleta tiene el suyo. Funciona como en la ruleta de premios (abajo), con dos diferencias: lo que no se escribe a mano se reparte por cupos, así que quien tiene varios conserva su ventaja, y al apagarlo se recuerda lo escrito. En Eliminatoria, el porcentaje es la probabilidad de quedar eliminado en ese giro. Con varias flechas, cada una se coloca sobre una persona distinta.
+
+### Ruleta de premios (versión web)
+
+El interruptor **Ruleta de premios**, encima de la ruleta, muestra una segunda ruleta junto a la del chat:
 
 - **Ruleta del chat:** recibe a quien entra con el comando y a quien añadas a mano.
 - **Ruleta de premios:** solo contiene los premios que escribes. Nadie entra en ella desde el chat.
@@ -71,7 +79,7 @@ Cada una tiene su lista y sus resultados, y se gira por separado (clic en la rul
 
 - Lo que escribes se queda fijo (en negrita) y el resto se reparte a partes iguales entre los premios sin número propio.
 - Si lo que escribes no cabe, los demás se ajustan en proporción.
-- Borrar un número lo devuelve al cálculo automático. **Igualar %** lo hace con todos.
+- Borrar un número lo devuelve al cálculo automático. **Igualar %**, en el menú ⋯, lo hace con todos.
 - **+** añade otra unidad del mismo premio sin cambiar su porcentaje.
 
 **Quitar los que ya salieron:** cada premio que sale pierde una unidad y, si era la última, deja la ruleta; los porcentajes se recalculan. Se puede devolver con ↩ o, todos a la vez, con **Reiniciar**.
