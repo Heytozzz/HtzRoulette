@@ -80,6 +80,7 @@ Cada una tiene su lista y sus resultados, y se gira por separado (clic en la rul
 
 - **Excluir a quien ya ganó:** quien aparece en el historial no puede entrar desde el chat y se quita de la ruleta al girar.
 - **Confirmar en el chat:** el ganador tiene los segundos que elijas para escribir en el chat. Si no responde, se vuelve a girar (en Eliminatoria, su puesto pasa al último eliminado).
+- **Resultado a la vista:** al terminar un giro, la ruleta se queda quieta con el ganador marcado hasta el siguiente giro o hasta que cambie la lista. Quien entra durante un giro cuenta para el siguiente.
 - **Historial:** fecha, sorteo y ganadores de cada resultado, en el botón "Historial" del panel Ganadores.
 - **Modo presentación (⛶):** oculta las opciones y agranda la ruleta.
 - **Atajos:** espacio (girar), Mayús + espacio (girar la ruleta de premios), B (barajar), Ctrl+Z (deshacer), / (buscar), M (silenciar), F (presentación).

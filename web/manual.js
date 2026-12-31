@@ -6,10 +6,10 @@ const MANUAL_WHEEL_KEY = 'htz_manual_wheel';
 // --- Chances ---
 // state.pins holds only the percentages set by hand; the rest is worked out here, so the
 // total is always 100 and a prize that comes back finds everything as it was.
-function prizeShares() {
-  const names = [...new Set(state.participants)];
-  const auto = names.filter((n) => !state.pins.has(n));
-  const sum = names.reduce((total, n) => total + (state.pins.get(n) || 0), 0);
+function prizeShares(slots = state.participants, pins = state.pins) {
+  const names = [...new Set(slots)];
+  const auto = names.filter((n) => !pins.has(n));
+  const sum = names.reduce((total, n) => total + (pins.get(n) || 0), 0);
   let autoShare = 0;
   let scale = 1;
   if (auto.length) {
@@ -21,15 +21,15 @@ function prizeShares() {
     scale = 100 / sum;
   }
   const even = !auto.length && !sum;
-  return new Map(names.map((n) => [n, even ? 100 / names.length : (state.pins.has(n) ? state.pins.get(n) * scale : autoShare)]));
+  return new Map(names.map((n) => [n, even ? 100 / names.length : (pins.has(n) ? pins.get(n) * scale : autoShare)]));
 }
 
-// Part of the circle (0..1) of each entry of state.participants. The units of a prize share its chance.
-function slotShares() {
-  const shares = prizeShares();
+// Part of the circle (0..1) of each slice. The units of a prize share its chance.
+function slotShares(slots, pins) {
+  const shares = prizeShares(slots, pins);
   const units = new Map();
-  state.participants.forEach((n) => units.set(n, (units.get(n) || 0) + 1));
-  return state.participants.map((n) => shares.get(n) / units.get(n) / 100);
+  slots.forEach((n) => units.set(n, (units.get(n) || 0) + 1));
+  return slots.map((n) => shares.get(n) / units.get(n) / 100);
 }
 
 // Sets one percentage and makes the others fit in what is left

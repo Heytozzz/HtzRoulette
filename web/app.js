@@ -269,6 +269,8 @@ function createWheel(ids) {
       autoTimer: null,
       // Prize wheel only: Map of prize -> % set by hand. null = every slot has the same chance
       pins: null,
+      // What the wheel shows from the start of a spin until its list changes (see currentResult)
+      result: null,
     },
   };
 }
@@ -921,13 +923,14 @@ function drawWheel() {
 
 function paintWheel() {
   subStyleKeyCached = null; // colors/styles may have changed since the last frame
+  const slots = wheelSlots();
   const { width, height } = els.wheelCanvas;
   const cx = width / 2;
   const cy = height / 2;
   const radius = Math.min(cx, cy) * WHEEL_RADIUS_RATIO;
 
   ctx.clearRect(0, 0, width, height);
-  const count = state.participants.length;
+  const count = slots.length;
 
   drawRim(cx, cy, radius);
 
@@ -946,7 +949,7 @@ function paintWheel() {
   } else if (mode === 'profile-photos') {
     drawAvatarSlices(cx, cy, radius, count, getProfilePhotoImage);
   } else {
-    drawColorSlices(cx, cy, radius, count, state.participants);
+    drawColorSlices(cx, cy, radius, count, slots);
   }
 
   drawHub(cx, cy, radius);
@@ -1343,9 +1346,7 @@ function subNameWidth(name, fontSize) {
 function drawColorSlices(cx, cy, radius, count, names) {
   const slices = sliceGeometry(count);
   const wheelRot = wheelDrawRotation();
-  const under = new Set(
-    names.length ? getSelectionForRotation(state.rotation, pointerCountForCurrentSettings()).indices : [],
-  );
+  const under = new Set(names.length ? markedSlices() : []);
   const popScale = 1.035;
   ctx.save();
   ctx.translate(cx, cy);
@@ -1390,7 +1391,7 @@ function drawColorSlices(cx, cy, radius, count, names) {
     const hl = under.has(i);
     let fontSize = hl ? Math.round(baseFont * 1.1) : baseFont;
     // A prize with a small chance has a thin slice: its name shrinks to stay inside
-    if (state.pins) fontSize = Math.max(8, Math.min(fontSize, Math.floor(sliceAngle * radius * 0.8)));
+    if (wheelPins()) fontSize = Math.max(8, Math.min(fontSize, Math.floor(sliceAngle * radius * 0.8)));
     const angle = slices.start(i) + sliceAngle / 2;
     const flip = Math.cos(wheelRot + angle) < 0;
     const edge = radius - 10;
@@ -1425,7 +1426,7 @@ function drawAvatarSlices(cx, cy, radius, count, getImageForName) {
     const sliceAngle = slices.size(i);
     if (!sliceAngle) continue;
     const end = start + sliceAngle;
-    const name = state.participants[i];
+    const name = wheelSlots()[i];
 
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -1510,7 +1511,7 @@ function drawFullWheelImage(cx, cy, radius, count) {
 const POINTER_REF_RADIUS = 250; // arrow dimensions below are for a wheel of this radius and scale with it
 
 function drawPointers(cx, cy, radius) {
-  const pointerCount = pointerCountForCurrentSettings();
+  const pointerCount = wheelPointerCount();
   const k = radius / POINTER_REF_RADIUS;
   // "Girar las flechas" mode: the wheel stays still and the arrows travel around it
   const orbit = spinStyle() === 'arrows' ? state.rotation : 0;
@@ -1562,15 +1563,61 @@ function normalizeAngle(angle) {
   return ((angle % twoPi) + twoPi) % twoPi;
 }
 
+// --- What is on the wheel ---
+// A spin keeps its own copy of the slices, so that someone joining or leaving meanwhile does
+// not move them under the arrow. The winner is decided when it starts, and the wheel stays
+// still with the winner marked until the next spin or until the list changes.
+// result: { slots, pins, pointers, indices, done, released, after, afterPins }
+function currentResult() {
+  const r = state.result;
+  if (!r || r.released) return null;
+  if (r.done && r.after) {
+    const same = r.afterPins === state.pins && r.after.length === state.participants.length
+      && r.after.every((n, i) => n === state.participants[i]);
+    if (!same) r.released = true;
+  }
+  return r.released ? null : r;
+}
+function wheelSlots() {
+  const r = currentResult();
+  return r ? r.slots : state.participants;
+}
+function wheelPins() {
+  const r = currentResult();
+  return r ? r.pins : state.pins;
+}
+function wheelPointerCount() {
+  const r = currentResult();
+  return r ? r.pointers : pointerCountForCurrentSettings();
+}
+// Slices drawn as chosen. Next to a result only the chosen ones are marked, never whoever
+// happens to be under the arrow afterwards.
+function markedSlices() {
+  const r = currentResult();
+  if (r && r.done) return r.indices;
+  if (!state.animating && (state.result || els.winnerText.textContent)) return [];
+  return getSelectionForRotation(state.rotation, wheelPointerCount()).indices;
+}
+// Called once the outcome of a spin has been applied to the list
+function holdResult() {
+  const r = state.result;
+  if (!r) return;
+  r.done = true;
+  r.after = [...state.participants];
+  r.afterPins = state.pins;
+}
+
 // Where each slice starts, how wide it is and which one is at an angle. All slices are equal,
 // except on the prize wheel, where the width of a slice is its chance.
 function sliceGeometry(count) {
   const full = Math.PI * 2;
-  if (!state.pins || !count || count !== state.participants.length) {
+  const pins = wheelPins();
+  const slots = wheelSlots();
+  if (!pins || !count || count !== slots.length) {
     const size = full / Math.max(1, count);
     return { start: (i) => i * size, size: () => size, at: (angle) => Math.floor(angle / size) % Math.max(1, count) };
   }
-  const sizes = slotShares().map((share) => share * full); // manual.js
+  const sizes = slotShares(slots, pins).map((share) => share * full); // manual.js
   const starts = [];
   let end = 0;
   sizes.forEach((size) => { starts.push(end); end += size; });
@@ -1585,7 +1632,8 @@ function sliceGeometry(count) {
 }
 
 function getSelectionForRotation(rotation, pointerCount) {
-  const count = state.participants.length;
+  const slots = wheelSlots();
+  const count = slots.length;
   if (count === 0) return { indices: [], names: [] };
   const slices = sliceGeometry(count);
   const pointerAngles = getPointerAngles(pointerCount);
@@ -1596,7 +1644,7 @@ function getSelectionForRotation(rotation, pointerCount) {
   });
 
   const indices = [...new Set(rawIndices)];
-  const names = indices.map((i) => state.participants[i]);
+  const names = indices.map((i) => slots[i]);
   return { indices, names };
 }
 
@@ -1681,6 +1729,10 @@ function idleStep(wheel, dt) {
     wheel.idleRamp = 0;
     return;
   }
+  if (currentResult()) { // moving would put someone else under the arrow
+    wheel.idleRamp = 0;
+    return;
+  }
   wheel.idleRamp = Math.min(1, wheel.idleRamp + dt / 1.5);
   state.rotation += (idle.speed * wheel.idleRamp * dt * Math.PI) / 180;
   paintWheel();
@@ -1707,6 +1759,23 @@ function predictSpinEndKind(selection, settings) {
   return won >= settings.winnersCount || remaining.size === 0 ? 'final' : 'select';
 }
 
+// Where in its slice the first arrow stops (0..1). The other arrows are at fixed angles from it,
+// so the middle could leave one of them exactly between two people: this keeps all of them clear.
+function landingFraction(count, pointers) {
+  let best = 0.5;
+  let bestGap = -1;
+  for (let k = 0; k <= 40; k += 1) {
+    const x = 0.5 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 0.02; // from the middle outwards
+    let gap = 1;
+    for (let p = 0; p < pointers; p += 1) {
+      const at = (x + (p * count) / pointers) % 1;
+      gap = Math.min(gap, at, 1 - at);
+    }
+    if (gap > bestGap + 1e-6) { best = x; bestGap = gap; }
+  }
+  return best;
+}
+
 function spin() {
   if (!activeWheel.visible || state.spinning || state.participants.length === 0) return;
   if (extras && !extras.beforeSpin()) return;
@@ -1716,6 +1785,7 @@ function spin() {
   const settings = getSettings();
   const pointerCount = pointerCountForCurrentSettings();
   const count = state.participants.length;
+  state.result = { slots: [...state.participants], pins: state.pins && new Map(state.pins), pointers: pointerCount, indices: [], done: false };
   const slices = sliceGeometry(count);
 
   // A random point of the circle, so that a slice is as likely as it is wide
@@ -1723,10 +1793,11 @@ function spin() {
   const anchorIndex = slices.at(point);
   const anchorStart = slices.start(anchorIndex);
   const anchorSize = slices.size(anchorIndex);
-  let target = anchorStart + anchorSize / 2;
+  let target = anchorStart + anchorSize * landingFraction(count, pointerCount);
   if (state.pins) {
     // Slices can be very wide here: stop at that point, away from the edges
-    target = Math.min(anchorStart + anchorSize * 0.95, Math.max(anchorStart + anchorSize * 0.05, point));
+    const margin = Math.min(anchorSize / 2, Math.max(anchorSize * 0.1, 0.03));
+    target = Math.min(anchorStart + anchorSize - margin, Math.max(anchorStart + margin, point));
     lockPrizes(true); // manual.js
   }
   const extraSpins = 8 + Math.floor(Math.random() * 4);
@@ -1739,21 +1810,39 @@ function spin() {
   const targetRotation = startRotation + alignmentDelta + extraSpins * Math.PI * 2;
 
   const duration = settings.spinDurationMs;
-  const endKind = predictSpinEndKind(getSelectionForRotation(targetRotation, pointerCount), settings);
-  const spinMessage = { t: 'spin', startRotation, targetRotation, duration, endKind };
+  const selection = getSelectionForRotation(targetRotation, pointerCount);
+  state.result.indices = selection.indices;
+  const { result } = state;
+  const endKind = predictSpinEndKind(selection, settings);
+  const spinMessage = { t: 'spin', result: packResult(), startRotation, targetRotation, duration, endKind };
   sendOverlay(activeWheel === manualWheel ? { manual: spinMessage } : spinMessage);
   runSpinAnimation({
     startRotation,
     targetRotation,
     duration,
     endKind,
-    onDone: () => onSpinComplete(getSelectionForRotation(state.rotation, pointerCount), settings),
+    onDone: () => {
+      if (state.result !== result) { state.spinning = false; return; } // the list was emptied meanwhile
+      onSpinComplete(selection, settings);
+      holdResult();
+      // A finished elimination shows who is left, not the last one eliminated
+      if (settings.mode === 'elimination' && state.spinning) result.released = true;
+      drawWheel();
+      queueOverlaySync();
+    },
   });
 }
 
+// Takes the chosen slices out of the list, which may have changed during the spin
 function removeIndices(indices) {
-  const indexSet = new Set(indices);
-  state.participants = state.participants.filter((_, i) => !indexSet.has(i));
+  const { slots } = state.result;
+  const gone = new Set();
+  indices.forEach((i) => {
+    let at = state.participants[i] === slots[i] && !gone.has(i) ? i : -1;
+    if (at < 0) at = state.participants.findIndex((n, k) => n === slots[i] && !gone.has(k));
+    if (at >= 0) gone.add(at);
+  });
+  state.participants = state.participants.filter((_, i) => !gone.has(i));
 }
 
 // The switch is read live: a spin that is already running must not chain into another one
@@ -1864,6 +1953,7 @@ function onSpinComplete(selection, settings) {
 function resetParticipants() {
   bgTimers.clear(state.autoTimer);
   state.participants = [];
+  state.result = null;
   state.rotation = 0;
   state.eliminatedLog = [];
   state.winnersLog = [];
@@ -3112,7 +3202,7 @@ function scheduleSound(ctx, kind, when, gainScale = 1) {
 
 // Times (ms from the start of the spin) at which a slice boundary crosses an arrow
 function computeTickTimesMs({ startRotation, targetRotation, duration }) {
-  const slices = sliceGeometry(state.participants.length);
+  const slices = sliceGeometry(wheelSlots().length);
   const times = [];
   const MIN_TICK_GAP_MS = 20;
   let lastIndex = null;
@@ -4514,6 +4604,14 @@ function toDataUrl(blobUrl) {
   return null;
 }
 
+// The result as sent to the overlays, which mark the same slices
+function packResult() {
+  currentResult(); // notices a list that has changed
+  const r = state.result;
+  return r && { slots: r.released ? [] : r.slots, pins: r.pins && [...r.pins], pointers: r.pointers, indices: r.indices, done: r.done, released: !!r.released };
+}
+const unpackResult = (r) => (r ? { ...r, pins: r.pins && new Map(r.pins) } : null);
+
 function overlaySnapshot() {
   const settings = {};
   OVERLAY_SETTING_KEYS.forEach((k) => { settings[k] = els[k].value; });
@@ -4526,6 +4624,7 @@ function overlaySnapshot() {
     eliminatedLog: state.eliminatedLog,
     winnersLog: state.winnersLog,
     pins: state.pins && [...state.pins],
+    result: packResult(),
     rotation: state.rotation,
     idleSpin: els.idleSpinCheckbox.checked,
     idleSpeed: Number(els.idleSpinSpeed.value) || 6,
@@ -4682,11 +4781,13 @@ function applyOverlayState(m, keepRotation) {
   state.eliminatedLog = m.eliminatedLog;
   state.winnersLog = m.winnersLog;
   state.pins = m.pins ? new Map(m.pins) : null;
+  state.result = unpackResult(m.result);
   overlayIdle.on = !!m.idleSpin;
   overlayIdle.speed = Number(m.idleSpeed) || 6;
   overlayIdle.hold = !!m.idleHold;
   // While the overlay idles on its own, do not snap it to the host's angle (it would jerk on every join)
-  if (!keepRotation && !(overlayIdle.on && overlayRotationSeen)) state.rotation = m.rotation;
+  // A result always takes it: the arrow has to be on the marked slice
+  if (currentResult() || (!keepRotation && !(overlayIdle.on && overlayRotationSeen))) state.rotation = m.rotation;
   overlayRotationSeen = true;
   state.colorPalette = m.colorPalette;
   if (m.subColors) state.subColors = m.subColors;
@@ -4734,6 +4835,7 @@ function handleOverlayMessage(message) {
     if (overlaySpinning) return;
     overlaySpinning = true;
     els.winnerText.textContent = '';
+    state.result = unpackResult(m.result);
     // If the overlay is idling, start from its own angle and land on the same slice as the host
     let { startRotation, targetRotation } = m;
     if (overlayIdle.on) {
@@ -4749,6 +4851,7 @@ function handleOverlayMessage(message) {
       endKind: m.endKind,
       onDone: () => {
         overlaySpinning = false;
+        if (state.result) state.result.done = true;
         if (overlayPending) {
           const p = overlayPending;
           overlayPending = null;
