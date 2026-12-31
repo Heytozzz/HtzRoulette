@@ -413,8 +413,12 @@ main {
   text-shadow: 0 0 3px #000;
 }
 
+/* The canvas has more pixels than it takes on screen: its size comes from --wheel-size */
 :is(#wheelCanvas, #mwCanvas) {
   display: block;
+  width: var(--wheel-size, 560px);
+  height: auto;
+  aspect-ratio: 1;
 }
 
 :is(#winnerText, #mwWinnerText) {
